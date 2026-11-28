@@ -221,6 +221,7 @@ def test_e2e_cloud_s3(client):
 
 
 # ── lerobot: a small public Hugging Face dataset ────────────────────────────────
+@needs_uploads
 @pytest.mark.skipif(
     not os.environ.get("AVALA_E2E_LEROBOT_REPO"), reason="set AVALA_E2E_LEROBOT_REPO to a small HF dataset for E2E"
 )
