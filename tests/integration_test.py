@@ -263,7 +263,6 @@ def main() -> int:
         assert client is not None
         resources = [
             "agents",
-            "auto_label_jobs",
             "consensus",
             "datasets",
             "exports",
@@ -501,40 +500,6 @@ def _run_all_phases(runner: IntegrationRunner, client: Any, slow_client: Any, ap
         "inference_providers.get(uid)",
         test_inference_providers_get,
         skip_reason="" if inf_prov_uid else "No inference providers found",
-    )
-
-    # -- Auto Label Jobs --
-    auto_label_uid: Optional[str] = None
-
-    def test_auto_label_jobs_list() -> None:
-        nonlocal auto_label_uid
-        page = client.auto_label_jobs.list(limit=5)
-        assert isinstance(page, CursorPage)
-        if page.items:
-            auto_label_uid = page.items[0].uid
-
-    runner.run("auto_label_jobs.list(limit=5)", test_auto_label_jobs_list)
-
-    def test_auto_label_jobs_list_by_project() -> None:
-        assert project_uid is not None
-        page = client.auto_label_jobs.list(project=project_uid, limit=5)
-        assert isinstance(page, CursorPage)
-
-    runner.run(
-        "auto_label_jobs.list(project=...)",
-        test_auto_label_jobs_list_by_project,
-        skip_reason="" if project_uid else "No projects found",
-    )
-
-    def test_auto_label_jobs_get() -> None:
-        assert auto_label_uid is not None
-        j = client.auto_label_jobs.get(auto_label_uid)
-        assert j.uid == auto_label_uid
-
-    runner.run(
-        "auto_label_jobs.get(uid)",
-        test_auto_label_jobs_get,
-        skip_reason="" if auto_label_uid else "No auto-label jobs found",
     )
 
     # -- Quality Targets (project-scoped, may 404 if not supported) --
@@ -893,33 +858,6 @@ def _run_all_phases(runner: IntegrationRunner, client: Any, slow_client: Any, ap
 
     runner.run(
         "exports.create(project=...)", test_exports_create, skip_reason="No projects found" if no_project else ""
-    )
-
-    # -- Auto Label Jobs (dry_run) --
-    def test_auto_label_jobs_create() -> None:
-        assert project_uid is not None
-        try:
-            job = client.auto_label_jobs.create(project_uid, dry_run=True)
-        except AvalaError as e:
-            if e.status_code in (400, 404, 409):
-                raise _ExpectedServerIssue(f"auto-label not supported: {e.message}") from e
-            _check_server_error(e, "auto_label_jobs.create")
-            raise
-
-        assert job.uid
-        try:
-            fetched = client.auto_label_jobs.get(job.uid)
-            assert fetched.uid == job.uid
-        finally:
-            try:
-                client.auto_label_jobs.cancel(job.uid)
-            except AvalaError:
-                pass  # May already be completed
-
-    runner.run(
-        "auto_label_jobs create/cancel (dry_run)",
-        test_auto_label_jobs_create,
-        skip_reason="No projects found" if no_project else "",
     )
 
     # -----------------------------------------------------------------------

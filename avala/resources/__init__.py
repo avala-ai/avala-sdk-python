@@ -2,7 +2,6 @@
 
 from avala.resources.agents import Agents, AsyncAgents
 from avala.resources.annotation_issues import AnnotationIssues, AsyncAnnotationIssues
-from avala.resources.auto_label_jobs import AsyncAutoLabelJobs, AutoLabelJobs
 from avala.resources.consensus import AsyncConsensus, Consensus
 from avala.resources.datasets import AsyncDatasets, Datasets
 from avala.resources.exports import AsyncExports, Exports
@@ -22,8 +21,6 @@ __all__ = [
     "AsyncAgents",
     "AnnotationIssues",
     "AsyncAnnotationIssues",
-    "AutoLabelJobs",
-    "AsyncAutoLabelJobs",
     "Consensus",
     "AsyncConsensus",
     "Datasets",

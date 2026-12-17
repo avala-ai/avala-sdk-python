@@ -219,6 +219,21 @@ def _transfer_payload(*, organization_uid: str | None, owner_username: str | Non
     return {"owner_username": owner_username}
 
 
+def _intake_owner(owner: str) -> dict[str, str]:
+    """The request body naming whose intake this is: ``me`` or an organization uid. Never defaulted."""
+    from uuid import UUID
+
+    value = (owner or "").strip()
+    if value == "me":
+        return {"type": "user"}
+    try:
+        return {"type": "organization", "uid": str(UUID(value))}
+    except ValueError:
+        raise ValueError(
+            "The destination must be 'me' (your own account) or the uid of an organization you may edit."
+        ) from None
+
+
 class Datasets(BaseSyncResource):
     def list(
         self,
@@ -332,10 +347,19 @@ class Datasets(BaseSyncResource):
         source: str,
         *,
         name: str,
+        owner: str,
         on_received: Callable[[str, bool], None] | None = None,
         on_verification_pending: Callable[[str], None] | None = None,
+        on_capture_dataset: Callable[[str], None] | None = None,
     ) -> str:
-        """Contribute recordings to the named private dataset and return its Mission Control path."""
+        """Contribute recordings to the named private dataset and return its Mission Control path.
+
+        ``owner`` is required and is never guessed: ``"me"`` for your own account, or the uid of an organization you
+        may edit. Each verified video becomes an MCAP capture in a held capture campaign owned by the same owner, and
+        appears in that campaign's capture review in Mission Control. ``on_capture_dataset`` receives the Mission Control
+        path of the dataset holding those captures (review them at ``<path>/review``) as soon as the destination is
+        confirmed, before any file is sent. The destination's resolved owner must equal ``owner``, or nothing is sent.
+        """
         from functools import partial
         from pathlib import Path
         from uuid import UUID, uuid4
@@ -348,16 +372,22 @@ class Datasets(BaseSyncResource):
         name = name.strip()
         if not 1 <= len(name) <= 100:
             raise ValueError("An intake name must be between 1 and 100 characters.")
+        owner_body = _intake_owner(owner)
         root = Path(source)
         if root.is_symlink():
             raise ValueError("The source must be a regular file or folder")
         files = select_video_files(gather_local_files(source), single_file=root.is_file())
         intake = retry_upload_operation(
-            partial(self._transport.request, "POST", "/vendor-intakes/named/", json={"name": name})
+            partial(self._transport.request, "POST", "/vendor-intakes/named/", json={"name": name, "owner": owner_body})
         )
         if intake.get("intake_name") != name:
             raise ValueError("The server did not confirm the requested intake name. No files were sent.")
+        if intake.get("owner") != owner_body:
+            # A server that predates owner-scoped intakes ignores the owner and answers with a personal destination.
+            raise ValueError("The server did not confirm the requested destination owner. No files were sent.")
         destination = UUID(str(intake["destination_uid"]))
+        if on_capture_dataset and intake.get("capture_dataset_path"):
+            on_capture_dataset(str(intake["capture_dataset_path"]))
         dataset_path = str(intake["dataset_path"])
         endpoint = f"/vendor-intakes/{destination}"
         run_uid = str(uuid4())

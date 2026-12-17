@@ -32,6 +32,25 @@ class UnsupportedLeRobotVersion(ValueError):
     """The dataset is not in the LeRobot v3 layout."""
 
 
+def video_file(root: Path, info: Dict[str, Any], ep: Dict[str, Any], key: str) -> Path:
+    """The mp4 holding camera ``key`` of episode ``ep``, from ``info["video_path"]``.
+
+    The template comes from the dataset, so a formatted path that is absolute or climbs out
+    with ``..`` is refused: it would read (and an import would upload) a file outside the
+    dataset. Symlinks are allowed, because the Hugging Face cache stores files as links.
+    """
+    rel = Path(
+        str(info["video_path"]).format(
+            video_key=key,
+            chunk_index=int(ep[f"videos/{key}/chunk_index"]),
+            file_index=int(ep[f"videos/{key}/file_index"]),
+        )
+    )
+    if rel.is_absolute() or rel.anchor or ".." in rel.parts:
+        raise ValueError(f"video path {str(rel)!r} for {key!r} is not inside the dataset")
+    return Path(root) / rel
+
+
 def _pq() -> Any:
     try:
         import pyarrow.parquet as pq
@@ -59,7 +78,9 @@ class _VideoCursor:
         self._open()
 
     def _open(self) -> None:
-        self._container = self._av.open(str(self.path))
+        # Always the MP4 demuxer: a dataset file probed as a playlist could pull in media
+        # from outside the dataset.
+        self._container = self._av.open(str(self.path), format="mp4")
         stream = self._container.streams.video[0]
         self._frames = self._container.decode(stream)
         self._prev: Optional[Tuple[float, Any]] = None
@@ -249,11 +270,7 @@ class LeRobotV3Dataset:
         if decode_visual:
             for key in wanted:
                 if self.features[key]["dtype"] == "video":
-                    path = self.root / str(self.info["video_path"]).format(
-                        video_key=key,
-                        chunk_index=int(ep[f"videos/{key}/chunk_index"]),
-                        file_index=int(ep[f"videos/{key}/file_index"]),
-                    )
+                    path = video_file(self.root, self.info, ep, key)
                     if path not in self._cursors:
                         self._cursors[path] = _VideoCursor(path, self.fps)
                     cursors[key] = self._cursors[path]

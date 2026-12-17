@@ -79,7 +79,7 @@ def get_inference_provider(ctx: click.Context, uid: str) -> None:
 
 @inference_providers.command("create")
 @click.option("--name", required=True, help="Provider name")
-@click.option("--provider-type", required=True, type=click.Choice(["http", "sagemaker"]), help="Provider type")
+@click.option("--provider-type", required=True, type=click.Choice(["http"]), help="Provider type")
 @click.option("--config", "config_json", required=True, help="Provider config as JSON string")
 @click.option("--description", default=None, help="Provider description")
 @click.option("--project", default=None, help="Project UID to scope the provider to")

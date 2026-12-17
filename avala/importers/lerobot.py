@@ -124,7 +124,8 @@ class _CoreSource:
     def __init__(self, repo_id: Optional[str], root: Optional[str]) -> None:
         from avala.converters.lerobot_v3.reader import LeRobotV3Dataset
 
-        self._ds = LeRobotV3Dataset(root if root else _download_snapshot(repo_id or ""))
+        self.root = root if root else _download_snapshot(repo_id or "")
+        self._ds = LeRobotV3Dataset(self.root)
         self.camera_keys = self._ds.camera_keys
         self.features: Dict[str, Any] = self._ds.features
         self.fps = self._ds.fps
@@ -175,6 +176,30 @@ def _open_source(repo_id: Optional[str], root: Optional[str], rid: str, backend:
     return _CoreSource(repo_id, root)
 
 
+def _write_jpeg_episodes(meta: Any, out_dir: str, selected: Sequence[int], plan: Any, fps: float) -> int:
+    """Write one per-frame-JPEG ``.mcap`` per episode into ``out_dir``; return how many were non-empty."""
+    import os
+
+    from avala.converters.lerobot_v3.mcap import build_frame, episode_metadata
+
+    written = 0
+    for ep, samples in meta.episode_samples(selected, plan.keys):
+        out_path = os.path.join(out_dir, f"episode_{ep:06d}.mcap")
+        frames = (build_frame(sample, plan, fps) for sample in samples)
+        metadata = episode_metadata(
+            plan,
+            fps=fps,
+            episode_index=ep,
+            robot_type=meta.robot_type,
+            codebase_version=meta.codebase_version,
+        )
+        if write_episode_mcap(out_path, frames, metadata=metadata) > 0:
+            written += 1
+        else:
+            os.remove(out_path)
+    return written
+
+
 def import_lerobot(
     client: "Client",
     *,
@@ -195,6 +220,7 @@ def import_lerobot(
     wait: bool = False,
     wait_timeout: float = 3600.0,
     backend: str = "auto",
+    video_mode: str = "jpeg",
 ) -> "Dataset":
     """Import a LeRobot dataset into Avala as an MCAP dataset.
 
@@ -205,14 +231,27 @@ def import_lerobot(
     ``camera_keys`` / ``state_keys`` default to the dataset's camera features and
     ``observation.state`` + ``action``. ``episodes`` limits the export to specific episode
     indices (default: all). ``backend`` picks the reader (see the module docstring).
+
+    ``video_mode="passthrough"`` carries ``video`` features as H.264
+    ``foxglove.CompressedVideo`` instead of per-frame JPEG (see
+    :func:`avala.converters.lerobot_v3.mcap.lerobot_to_mcap`); it uses the torch-free core
+    reader, so it needs a LeRobot v3 dataset and is refused with ``backend="lerobot"``.
     """
-    import os
     import tempfile
 
-    from avala.converters.lerobot_v3.mcap import build_frame, episode_metadata, plan_topics
+    from avala.converters.lerobot_v3.mcap import VIDEO_MODES, lerobot_to_mcap, plan_topics
 
     if not repo_id and not root:
         raise ValueError("provide repo_id (Hugging Face Hub) and/or root (local dataset path)")
+
+    if video_mode not in VIDEO_MODES:
+        raise ValueError(f"video_mode must be one of {VIDEO_MODES}, got {video_mode!r}")
+    if video_mode == "passthrough":
+        if backend not in _BACKENDS:
+            raise ValueError(f"backend must be one of {_BACKENDS}, got {backend!r}")
+        if backend == "lerobot":
+            raise ValueError("video_mode='passthrough' reads the mp4 files directly; use backend='core' or 'auto'")
+        backend = "core"
 
     rid = repo_id or slug
 
@@ -251,21 +290,20 @@ def import_lerobot(
     plan = plan_topics(meta.features, resolved_cameras, resolved_states)
 
     with tempfile.TemporaryDirectory(prefix="avala-lerobot-") as tmp:
-        written = 0
-        for ep, samples in meta.episode_samples(selected, plan.keys):
-            out_path = os.path.join(tmp, f"episode_{ep:06d}.mcap")
-            frames = (build_frame(sample, plan, resolved_fps) for sample in samples)
-            metadata = episode_metadata(
-                plan,
-                fps=resolved_fps,
-                episode_index=ep,
-                robot_type=meta.robot_type,
-                codebase_version=meta.codebase_version,
+        if video_mode == "passthrough":
+            written = len(
+                lerobot_to_mcap(
+                    meta.root,
+                    tmp,
+                    episodes=selected,
+                    camera_keys=resolved_cameras,
+                    state_keys=resolved_states,
+                    fps=resolved_fps,
+                    video_mode=video_mode,
+                )
             )
-            if write_episode_mcap(out_path, frames, metadata=metadata) > 0:
-                written += 1
-            else:
-                os.remove(out_path)
+        else:
+            written = _write_jpeg_episodes(meta, tmp, selected, plan, resolved_fps)
 
         if written == 0:
             raise ValueError("no non-empty episodes to import")

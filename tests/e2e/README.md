@@ -45,7 +45,7 @@ export AVALA_E2E_LEROBOT_EPISODES=0           # optional, default episode 0
 
 `test_resources_e2e.py` adds a read-only **list sweep** over every top-level resource
 (datasets, projects, tasks, exports, agents, webhooks, storage_configs,
-inference_providers, organizations, auto_label_jobs) plus create→get→delete round-trips
+inference_providers, organizations) plus create→get→delete round-trips
 for webhooks and agents — no extra setup, runs with just `AVALA_E2E_API_KEY`.
 
 ## What each test asserts

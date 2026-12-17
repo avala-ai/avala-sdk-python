@@ -12,9 +12,14 @@ def import_group() -> None:
 
 @import_group.command("contribute")
 @click.option("--name", required=True, help="Name of the private dataset to create or reuse")
+@click.option(
+    "--destination",
+    required=True,
+    help="Whose intake this is: 'me' for your own account, or the uid of an organization you may edit",
+)
 @click.option("--source", type=click.Path(exists=True), required=True, help="Video file or stable source folder")
 @click.pass_context
-def contribute_cmd(ctx: click.Context, source: str, name: str) -> None:
+def contribute_cmd(ctx: click.Context, source: str, name: str, destination: str) -> None:
     """Send new videos and resume interrupted transfers at the same destination."""
 
     def report(path: str, already_received: bool) -> None:
@@ -23,10 +28,20 @@ def contribute_cmd(ctx: click.Context, source: str, name: str) -> None:
     def report_pending(path: str) -> None:
         click.echo(f"Received, verification pending: {path}")
 
-    dataset_path = ctx.obj["client"].datasets.contribute_videos(
-        source=source, name=name, on_received=report, on_verification_pending=report_pending
+    def report_captures(path: str) -> None:
+        click.echo(f"Converted captures are reviewed at: {path}/review")
+
+    raw_path = ctx.obj["client"].datasets.contribute_videos(
+        source=source,
+        name=name,
+        owner=destination,
+        on_received=report,
+        on_verification_pending=report_pending,
+        on_capture_dataset=report_captures,
     )
-    click.echo(f"Mission Control submissions: {dataset_path}/review")
+    click.echo("Each verified video is converted to an MCAP capture; review it at the captures path above.")
+    # A video that cannot be converted is not lost: it stays in the raw intake dataset's own review queue.
+    click.echo(f"Videos that could not be converted appear in the raw intake review: {raw_path}/review")
 
 
 @import_group.command("list")
@@ -118,6 +133,13 @@ def import_folder_cmd(
     show_default=True,
     help="Reader: the lerobot library, the torch-free core reader (v3 only), or auto (lerobot if installed)",
 )
+@click.option(
+    "--video-mode",
+    type=click.Choice(["jpeg", "passthrough"]),
+    default="jpeg",
+    show_default=True,
+    help="How video features are carried: per-frame JPEG, or H.264 CompressedVideo (copied when possible; v3 only)",
+)
 @click.pass_context
 def import_lerobot_cmd(
     ctx: click.Context,
@@ -132,6 +154,7 @@ def import_lerobot_cmd(
     workers: int,
     wait_after: bool,
     backend: str,
+    video_mode: str,
 ) -> None:
     """Import a LeRobot dataset (Hugging Face Hub or local) as an Avala MCAP dataset.
 
@@ -158,6 +181,7 @@ def import_lerobot_cmd(
         workers=workers,
         wait=wait_after,
         backend=backend,
+        video_mode=video_mode,
     )
     click.echo(
         f"Dataset created: {dataset.uid} ({dataset.name}) — type={dataset.data_type}, items={dataset.item_count}"

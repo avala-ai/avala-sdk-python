@@ -7,7 +7,6 @@ from avala._http import SyncHTTPTransport
 from avala.resources.agents import Agents
 from avala.resources.annotation_issues import AnnotationIssues
 from avala.resources.annotations import Annotations
-from avala.resources.auto_label_jobs import AutoLabelJobs
 from avala.resources.consensus import Consensus
 from avala.resources.datasets import Datasets
 from avala.resources.exports import Exports
@@ -20,6 +19,7 @@ from avala.resources.sequence_outcomes import SequenceOutcomes
 from avala.resources.slices import Slices
 from avala.resources.storage_configs import StorageConfigs
 from avala.resources.tasks import Tasks
+from avala.resources.vendor_intake import VendorIntake
 from avala.resources.webhooks import WebhookDeliveries, Webhooks
 
 
@@ -44,7 +44,6 @@ class Client:
         self.agents = Agents(self._transport)
         self.annotation_issues = AnnotationIssues(self._transport)
         self.annotations = Annotations(self._transport)
-        self.auto_label_jobs = AutoLabelJobs(self._transport)
         self.consensus = Consensus(self._transport)
         self.datasets = Datasets(self._transport)
         self.exports = Exports(self._transport)
@@ -57,6 +56,7 @@ class Client:
         self.slices = Slices(self._transport)
         self.storage_configs = StorageConfigs(self._transport)
         self.tasks = Tasks(self._transport)
+        self.vendor_intake = VendorIntake(self._transport)
         self.webhooks = Webhooks(self._transport)
         self.webhook_deliveries = WebhookDeliveries(self._transport)
 

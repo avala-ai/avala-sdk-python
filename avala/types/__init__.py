@@ -12,7 +12,6 @@ from avala.types.annotation_issue import (
     AnnotationIssueToolDetail,
     AnnotationIssueToolProblem,
 )
-from avala.types.auto_label_job import AutoLabelJob
 from avala.types.consensus import ConsensusComputeResult, ConsensusConfig, ConsensusScore, ConsensusSummary
 from avala.types.dataset import Dataset, DatasetItem, DatasetSequence, PlaybackBounds
 from avala.types.export import Export
@@ -31,6 +30,7 @@ from avala.types.sequence_outcome import (
 from avala.types.slice import Slice, SliceItem
 from avala.types.storage_config import StorageConfig
 from avala.types.task import Task
+from avala.types.vendor_intake import VendorUpload
 from avala.types.webhook import Webhook, WebhookDelivery
 
 __all__ = [
@@ -46,7 +46,6 @@ __all__ = [
     "AnnotationIssueTool",
     "AnnotationIssueToolDetail",
     "AnnotationIssueToolProblem",
-    "AutoLabelJob",
     "ConsensusComputeResult",
     "ConsensusConfig",
     "ConsensusScore",
@@ -82,5 +81,6 @@ __all__ = [
     "Team",
     "TeamMember",
     "Webhook",
+    "VendorUpload",
     "WebhookDelivery",
 ]

@@ -102,3 +102,12 @@ LeRobot v3 accepts camera features as `(C, H, W)` or `(H, W, C)`, and Hub data a
 unnamed shape. Round trips must preserve the declared `shape` and `names` exactly; pinned
 by `tests/test_lerobot_v3_channels_last.py` against the real-lerobot fixture
 `tests/fixtures/lerobot_v3/ref_dataset_hwc`.
+
+## LeRobot video as CompressedVideo (`video_mode="passthrough"`)
+
+`lerobot_to_mcap` / `avala lerobot to-mcap` / `avala import lerobot --video-mode passthrough`
+carry `video` features as H.264 compressed-video messages (one Annex-B access unit per frame,
+SPS/PPS before every IDR) instead of per-frame JPEG, copying the mp4 packets when the stream
+qualifies and re-encoding with ffmpeg otherwise. A frame whose nearest picture lies outside its
+episode's `[from_timestamp, to_timestamp)` span of a shared mp4 fails the episode rather than
+borrowing the neighbour's picture. Pinned by `tests/test_lerobot_v3_video_passthrough.py`.

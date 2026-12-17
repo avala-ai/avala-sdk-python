@@ -289,6 +289,30 @@ def test_core_backend_imports_v3_without_lerobot(monkeypatch, tmp_path):
     assert len(images) == 3 and images[0].format == "jpeg"
 
 
+def test_core_import_passthrough_writes_compressed_video(monkeypatch, tmp_path):
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("av")
+    monkeypatch.setitem(sys.modules, "lerobot", None)
+    client = Client(api_key="test-key")
+    _capture_mcaps(monkeypatch, client, tmp_path / "out")
+
+    import_lerobot(client, root=str(REF), name="Ref", slug="ref", episodes=[1], video_mode="passthrough")
+    client.close()
+
+    messages = _decoded(tmp_path / "out" / "episode_000001.mcap")
+    video = [(t, m) for topic, t, m in messages if topic == "/observation/images/top"]
+    state = [t for topic, t, _ in messages if topic == "/observation/state"]
+    assert [t for t, _ in video] == state and len(state) == 3
+    assert {m.format for _, m in video} == {"h264"}
+
+
+def test_passthrough_refuses_the_lerobot_backend():
+    with pytest.raises(ValueError, match="passthrough"):
+        import_lerobot(
+            Client(api_key="k"), root=str(REF), name="x", slug="x", backend="lerobot", video_mode="passthrough"
+        )
+
+
 def test_backend_lerobot_without_library_errors(monkeypatch):
     monkeypatch.setitem(sys.modules, "lerobot", None)
     monkeypatch.setitem(sys.modules, "lerobot.datasets", None)

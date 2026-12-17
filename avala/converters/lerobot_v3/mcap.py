@@ -6,6 +6,7 @@ Topic layout written for every frame, all with the frame's timestamp as ``log_ti
 LeRobot feature                             MCAP topic                  message
 ==========================================  ==========================  ==========================
 camera (``image``/``video``) ``a.b.c``      ``/a/b/c``                  ``foxglove.CompressedImage``
+``video`` camera, ``video_mode="passthrough"``  ``/a/b/c``                  ``foxglove.CompressedVideo``
 numeric ``a.b`` (vector or scalar)          ``/a/b``                    ``Struct {"data": [x, ...]}``
 string ``a.b``                              ``/a/b``                    ``Struct {"data": "text"}``
 ``control_source`` / ``*.control_source``   ``/lerobot/control_source``  ``Struct {"data": "policy"}``
@@ -25,6 +26,13 @@ so consumers need not know the vendor prefix. Only the first such column moves; 
 further one keeps its own path-derived topic. Values are copied verbatim, never mapped
 onto the vocabulary above.
 
+By default every camera frame is JPEG-encoded. With ``video_mode="passthrough"``
+(:func:`lerobot_to_mcap`) each ``video`` feature is instead carried as H.264
+``foxglove.CompressedVideo`` (Annex-B, one access unit per frame, no B-frames, ``format``
+``"h264"``, ``frame_id`` the feature key), copied from the source mp4 when it already
+qualifies and re-encoded otherwise (see ``_video_passthrough``). Its messages use the same
+per-frame timestamps as every other topic. ``image`` features stay JPEG.
+
 Each file also carries one MCAP metadata record, :data:`METADATA_NAME`, holding the
 source ``fps``, ``robot_type``, ``episode_index``, ``codebase_version`` and the exact
 feature specs plus feature→topic map (JSON strings), so an export back to LeRobot
@@ -37,14 +45,19 @@ round-trip exactly; larger 64-bit integers do not.
 from __future__ import annotations
 
 import json
+import math
+import os
+import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Union
 
 from avala.converters.lerobot_v3 import _layout as L
 from avala.converters.lerobot_v3._values import as_python_scalar, flat_numbers, to_hwc_uint8
 
 __all__ = [
+    "VIDEO_MODES",
     "CONTROL_SOURCE_TOPIC",
     "CONTROL_SOURCE_VALUES",
     "DEFAULT_CONTROL_SOURCE_COLUMN",
@@ -68,6 +81,8 @@ METADATA_SCHEMA = "avala.lerobot.mcap/1"
 CONTROL_SOURCE_VALUES = ("policy", "teleop", "intervention", "hold")
 # Column name used when exporting a control source that has no recorded original name.
 DEFAULT_CONTROL_SOURCE_COLUMN = "annotation.avala.control_source"
+# How ``video`` features are written: per-frame JPEG (default) or H.264 CompressedVideo.
+VIDEO_MODES = ("jpeg", "passthrough")
 
 
 def feature_topic(key: str) -> str:
@@ -122,12 +137,12 @@ def plan_topics(
     control_assigned = False
     ordered = list(dict.fromkeys([*state_keys, *features]))
     for key in ordered:
-        if key in L.BOOKKEEPING_KEYS or key == L.TASK_KEY or key in plan.cameras:
+        if key in L.BOOKKEEPING_KEYS or key == L.TASK_KEY:
             continue
         spec = _spec(features, key)
         dtype = str(spec["dtype"])
-        if dtype in L.VISUAL_DTYPES:
-            if key in state_keys:
+        if dtype in L.VISUAL_DTYPES or key in plan.cameras:
+            if key in state_keys:  # checked first, so a selected camera never satisfies it
                 raise ValueError(f"state key {key!r} is a {dtype} feature, not a numeric vector")
             continue
         if dtype == "string":
@@ -190,9 +205,14 @@ def episode_metadata(
     episode_index: int,
     robot_type: Optional[str],
     codebase_version: Optional[str],
+    video_modes: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
-    """The :data:`METADATA_NAME` record for one episode (all values are strings, per MCAP)."""
-    return {
+    """The :data:`METADATA_NAME` record for one episode (all values are strings, per MCAP).
+
+    ``video_modes`` (camera key -> ``passthrough`` / ``transcoded``) is recorded only when
+    cameras were written as ``CompressedVideo``.
+    """
+    record = {
         "schema": METADATA_SCHEMA,
         "codebase_version": str(codebase_version or ""),
         "fps": repr(float(fps)),
@@ -202,6 +222,9 @@ def episode_metadata(
         "topics": json.dumps({k: plan.topics[k] for k in plan.specs}),
         "task_topic": TASK_TOPIC,
     }
+    if video_modes:
+        record["video_modes"] = json.dumps(dict(video_modes))
+    return record
 
 
 def write_episode_mcap(
@@ -217,10 +240,12 @@ def write_episode_mcap(
         {
             "timestamp_ns": int,                       # nanoseconds, monotonic
             "images":  {topic: np.ndarray HWC uint8},  # one entry per camera
+            "videos":  {topic: bytes},                 # optional: H.264 Annex-B access unit
             "structs": {topic: dict},                  # e.g. {"data": [floats]} / {"data": "teleop"}
         }
 
-    Camera arrays are JPEG-encoded into ``foxglove.CompressedImage``; struct payloads
+    Camera arrays are JPEG-encoded into ``foxglove.CompressedImage``; ``videos`` entries
+    are written as-is into ``foxglove.CompressedVideo`` (``format="h264"``); struct payloads
     become ``google.protobuf.Struct`` messages. ``mcap_protobuf`` auto-registers the
     protobuf schemas (with the FileDescriptorSet the viewer needs) and writes the summary
     section the server parser requires. ``metadata`` is stored as one
@@ -250,6 +275,17 @@ def write_episode_mcap(
                 msg.data = buf.getvalue()
                 writer.write_message(topic=topic, message=msg, log_time=t_ns, publish_time=t_ns)
 
+            for topic, access_unit in (frame.get("videos") or {}).items():
+                from foxglove_schemas_protobuf.CompressedVideo_pb2 import CompressedVideo
+
+                video = CompressedVideo()
+                video.timestamp.seconds = sec
+                video.timestamp.nanos = nsec
+                video.frame_id = topic.strip("/").replace("/", ".")
+                video.format = "h264"
+                video.data = bytes(access_unit)
+                writer.write_message(topic=topic, message=video, log_time=t_ns, publish_time=t_ns)
+
             for topic, payload in (frame.get("structs") or {}).items():
                 struct = Struct()
                 struct.update(payload)
@@ -262,6 +298,22 @@ def write_episode_mcap(
     return count
 
 
+def _with_videos(frames: Iterable[Dict[str, Any]], tracks: Mapping[str, Sequence[bytes]]) -> Iterator[Dict[str, Any]]:
+    """Attach access unit ``i`` of every video track to writer frame ``i``."""
+    count = 0
+    for i, frame in enumerate(frames):
+        if tracks:
+            short = [topic for topic, packets in tracks.items() if i >= len(packets)]
+            if short:
+                raise ValueError(f"{short[0]}: fewer video access units than frames")
+            frame["videos"] = {topic: packets[i] for topic, packets in tracks.items()}
+        count += 1
+        yield frame
+    for topic, packets in tracks.items():
+        if len(packets) != count:
+            raise ValueError(f"{topic}: {len(packets)} video access units for {count} frames")
+
+
 def lerobot_to_mcap(
     root: Union[str, Path],
     out_dir: Union[str, Path],
@@ -270,13 +322,26 @@ def lerobot_to_mcap(
     camera_keys: Optional[Sequence[str]] = None,
     state_keys: Optional[Sequence[str]] = None,
     fps: Optional[float] = None,
+    video_mode: str = "jpeg",
 ) -> List[Path]:
     """Convert a local LeRobot v3 dataset to one ``episode_XXXXXX.mcap`` per episode.
 
     Torch-free (uses :class:`~avala.converters.lerobot_v3.reader.LeRobotV3Dataset`).
     Returns the written paths, in episode order. Empty episodes are skipped.
+
+    ``video_mode="jpeg"`` (default) writes every camera frame as a JPEG
+    ``CompressedImage``. ``"passthrough"`` writes each ``video`` feature as H.264
+    ``CompressedVideo`` instead — copied from the source mp4 when it is H.264 without
+    B-frames and the episode starts on a keyframe, re-encoded with ffmpeg otherwise — which
+    is typically an order of magnitude smaller. ``image`` features stay JPEG either way.
     """
+    from avala.converters.lerobot_v3._video_passthrough import episode_video_track
     from avala.converters.lerobot_v3.reader import LeRobotV3Dataset
+
+    if video_mode not in VIDEO_MODES:
+        raise ValueError(f"video_mode must be one of {VIDEO_MODES}, got {video_mode!r}")
+    if fps is not None and not (math.isfinite(float(fps)) and float(fps) > 0):
+        raise ValueError(f"fps must be a finite positive number, got {fps!r}")
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -291,22 +356,52 @@ def lerobot_to_mcap(
             raise ValueError(f"unknown state keys {missing}; available features: {sorted(ds.features)}")
         plan = plan_topics(ds.features, cameras, states)
         rate = float(fps if fps is not None else ds.fps)
+        video_cams = (
+            [k for k in plan.cameras if ds.features[k]["dtype"] == "video"] if video_mode == "passthrough" else []
+        )
+        read_keys = [k for k in plan.keys if k not in video_cams]
         selected = list(episodes) if episodes is not None else [int(e["episode_index"]) for e in ds.episodes]
         paths: List[Path] = []
         for ep in selected:
             path = out / f"episode_{ep:06d}.mcap"
-            meta = episode_metadata(
-                plan,
-                fps=rate,
-                episode_index=ep,
-                robot_type=ds.robot_type,
-                codebase_version=str(ds.info.get("codebase_version")),
-            )
-            frames = (build_frame(s, plan, rate) for s in ds.iter_frames(ep, keys=plan.keys))
-            if write_episode_mcap(path, frames, metadata=meta) > 0:
+            tracks: Dict[str, Any] = {}
+            modes: Dict[str, str] = {}
+            opened: List[Any] = []
+            try:
+                if video_cams:
+                    stamps = [float(as_python_scalar(r["timestamp"])) for r in ds.iter_frames(ep, keys=[])]
+                    for key in video_cams:
+                        track = episode_video_track(ds, ep, key, stamps)
+                        opened.append(track)
+                        tracks[plan.cameras[key]] = track.packets
+                        modes[key] = track.mode
+                meta = episode_metadata(
+                    plan,
+                    fps=rate,
+                    episode_index=ep,
+                    robot_type=ds.robot_type,
+                    codebase_version=str(ds.info.get("codebase_version")),
+                    video_modes=modes,
+                )
+                frames = _with_videos((build_frame(s, plan, rate) for s in ds.iter_frames(ep, keys=read_keys)), tracks)
+                # Write in a private directory beside the target (same filesystem, unique to
+                # this call) and rename only a complete, non-empty episode, so a failed or
+                # empty run never clobbers an existing file and nobody reads a half-written one.
+                staging = Path(tempfile.mkdtemp(prefix=f".{path.name}.", dir=out))
+                partial = staging / path.name
+                try:
+                    written = write_episode_mcap(partial, frames, metadata=meta)
+                    if written > 0:
+                        if path.exists():  # a rerun keeps the existing file's permissions
+                            shutil.copymode(path, partial)
+                        os.replace(partial, path)
+                finally:
+                    shutil.rmtree(staging, ignore_errors=True)
+            finally:
+                for track in opened:
+                    track.close()
+            if written > 0:
                 paths.append(path)
-            else:
-                path.unlink()
         return paths
 
 

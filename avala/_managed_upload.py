@@ -25,6 +25,7 @@ def transfer_managed_upload(
     timeout: httpx.Timeout,
     cancelled: Callable[[], bool],
     destination_uid: UUID | None = None,
+    upload_endpoint: str | None = None,
     on_sent: Callable[[int], None] | None = None,
     on_complete: Callable[[dict[str, Any]], None] | None = None,
 ) -> int:
@@ -39,6 +40,9 @@ def transfer_managed_upload(
     endpoint = f"/datasets/manual-upload/uploads/{upload_uid}"
     if destination_uid is not None:
         endpoint = f"/vendor-intakes/{destination_uid}/uploads/{upload_uid}"
+    if upload_endpoint is not None:
+        # An API that addresses the upload by its own uid (``/vendor-intakes/uploads/<uid>``) has no destination.
+        endpoint = upload_endpoint
 
     def complete() -> None:
         receipt = request("POST", f"{endpoint}/complete/", json={})

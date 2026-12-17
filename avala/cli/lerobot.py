@@ -7,7 +7,7 @@ import click
 
 @click.group()
 def lerobot() -> None:
-    """Export Avala datasets to the LeRobot v3 format."""
+    """Convert between Avala datasets, LeRobot v3 and MCAP."""
 
 
 @lerobot.command("export")
@@ -144,3 +144,82 @@ def export_cmd(
         control_source_column=control_source_column,
     )
     click.echo(f"LeRobot dataset written to {out}")
+
+
+def _split(value: str | None) -> list[str] | None:
+    return [v.strip() for v in value.split(",") if v.strip()] if value else None
+
+
+@lerobot.command("to-mcap")
+@click.argument("root", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--out-dir", required=True, type=click.Path(file_okay=False), help="Directory for episode_NNNNNN.mcap files"
+)
+@click.option("--episodes", default=None, help="Comma-separated episode indices (default: all)")
+@click.option("--camera-keys", default=None, help="Comma-separated camera feature keys (default: all cameras)")
+@click.option(
+    "--state-keys",
+    default=None,
+    help="Comma-separated numeric features listed first; shell-style patterns allowed, e.g. 'observation.state.*'",
+)
+@click.option("--fps", type=float, default=None, help="Override the dataset frame rate")
+@click.option(
+    "--video-mode",
+    type=click.Choice(["jpeg", "passthrough"]),
+    default="jpeg",
+    show_default=True,
+    help="Video features as per-frame JPEG, or as H.264 CompressedVideo (copied when possible)",
+)
+def to_mcap_cmd(
+    root: str,
+    out_dir: str,
+    episodes: str | None,
+    camera_keys: str | None,
+    state_keys: str | None,
+    fps: float | None,
+    video_mode: str,
+) -> None:
+    """Convert a local LeRobot v3 dataset at ROOT to one .mcap per episode, without uploading.
+
+    Every non-visual per-frame feature is carried; --state-keys only fixes which numeric
+    features must exist. Needs the 'lerobot-core-video' extra; --video-mode passthrough
+    also needs ffmpeg when a stream has to be re-encoded.
+    """
+    import fnmatch
+
+    from avala.converters.lerobot_v3.mcap import lerobot_to_mcap
+    from avala.converters.lerobot_v3.reader import LeRobotV3Dataset
+
+    states: list[str] | None = None
+    patterns = _split(state_keys)
+    if patterns is not None:
+        with LeRobotV3Dataset(root) as ds:
+            names = list(ds.features)
+        states = []
+        for pattern in patterns:
+            matched = (
+                [n for n in names if fnmatch.fnmatchcase(n, pattern)] if any(c in pattern for c in "*?[") else [pattern]
+            )
+            if not matched:
+                raise click.BadParameter(f"no feature matches {pattern!r}", param_hint="--state-keys")
+            states.extend(m for m in matched if m not in states)
+    episode_list: list[int] | None = None
+    if episodes is not None:
+        try:
+            episode_list = [int(e) for e in _split(episodes) or []]
+        except ValueError:
+            raise click.BadParameter(f"not a comma-separated list of integers: {episodes!r}", param_hint="--episodes")
+        if not episode_list:
+            raise click.BadParameter("no episode indices given", param_hint="--episodes")
+    paths = lerobot_to_mcap(
+        root,
+        out_dir,
+        episodes=episode_list,
+        camera_keys=_split(camera_keys),
+        state_keys=states,
+        fps=fps,
+        video_mode=video_mode,
+    )
+    for path in paths:
+        click.echo(str(path))
+    click.echo(f"Wrote {len(paths)} MCAP file(s) to {out_dir}")

@@ -57,7 +57,6 @@ _LIST_RESOURCES = [
     ("storage_configs", lambda c: c.storage_configs.list()),
     ("inference_providers", lambda c: c.inference_providers.list(limit=1)),
     ("organizations", lambda c: c.organizations.list(limit=1)),
-    ("auto_label_jobs", lambda c: c.auto_label_jobs.list(limit=1)),
 ]
 
 

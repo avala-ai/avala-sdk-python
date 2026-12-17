@@ -28,9 +28,15 @@ def test_contribution_recovers_receipt_and_closes_original_run(tmp_path: Path) -
     destination, upload, original_run = (str(uuid4()) for _ in range(3))
     name = "Kitchen"
     dataset_path = "/@vendor/datasets/kitchen"
-    respx.post(f"{BASE}/vendor-intakes/named/", json={"name": name}).mock(
+    respx.post(f"{BASE}/vendor-intakes/named/", json={"name": name, "owner": {"type": "user"}}).mock(
         return_value=httpx.Response(
-            200, json={"destination_uid": destination, "dataset_path": dataset_path, "intake_name": name}
+            200,
+            json={
+                "owner": {"type": "user"},
+                "destination_uid": destination,
+                "dataset_path": dataset_path,
+                "intake_name": name,
+            },
         )
     )
     prefix = f"{BASE}/vendor-intakes/{destination}"
@@ -50,7 +56,7 @@ def test_contribution_recovers_receipt_and_closes_original_run(tmp_path: Path) -
     close = respx.post(f"{prefix}/runs/{original_run}/close/").mock(return_value=httpx.Response(200, json={}))
     for root in (nested, tmp_path):
         with Client(api_key="test-key") as client:
-            assert client.datasets.contribute_videos(source=str(root), name=name) == dataset_path
+            assert client.datasets.contribute_videos(source=str(root), owner="me", name=name) == dataset_path
     receipts = [json.loads(call.request.content) for call in source.calls]
     assert receipts[0]["run_uid"] != receipts[1]["run_uid"]
     assert [r["source_path"] for r in receipts] == ["sample.mp4", "nested/sample.mp4"]
@@ -67,11 +73,13 @@ def test_named_contribution_requires_server_confirmation(tmp_path: Path) -> None
     from uuid import uuid4
 
     (tmp_path / "sample.mp4").write_bytes(VIDEO_BYTES)
-    respx.post(f"{BASE}/vendor-intakes/named/", json={"name": "Kitchen"}).mock(
-        return_value=httpx.Response(200, json={"destination_uid": str(uuid4()), "dataset_path": "/default"})
+    respx.post(f"{BASE}/vendor-intakes/named/", json={"name": "Kitchen", "owner": {"type": "user"}}).mock(
+        return_value=httpx.Response(
+            200, json={"owner": {"type": "user"}, "destination_uid": str(uuid4()), "dataset_path": "/default"}
+        )
     )
     with Client(api_key="test-key") as client, pytest.raises(ValueError, match="did not confirm"):
-        client.datasets.contribute_videos(source=str(tmp_path), name="Kitchen")
+        client.datasets.contribute_videos(source=str(tmp_path), owner="me", name="Kitchen")
 
 
 def test_contribute_cli_requires_dataset_name(tmp_path: Path) -> None:
@@ -98,7 +106,13 @@ def test_contribution_reports_verification_from_completion(
     (folder / "3.mov").write_bytes(VIDEO_BYTES)
     respx.post(f"{BASE}/vendor-intakes/named/").mock(
         return_value=httpx.Response(
-            200, json={"destination_uid": destination, "dataset_path": "/digits-2", "intake_name": "Digits 2"}
+            200,
+            json={
+                "owner": {"type": "user"},
+                "destination_uid": destination,
+                "dataset_path": "/digits-2",
+                "intake_name": "Digits 2",
+            },
         )
     )
     endpoint = f"{BASE}/vendor-intakes/{destination}"
@@ -121,7 +135,19 @@ def test_contribution_reports_verification_from_completion(
     )
     respx.post(f"{endpoint}/runs/{run}/close/").mock(return_value=httpx.Response(200, json={}))
     result = CliRunner().invoke(
-        main, ["--api-key", "test-key", "import", "contribute", "--source", str(tmp_path), "--name", "Digits 2"]
+        main,
+        [
+            "--api-key",
+            "test-key",
+            "import",
+            "contribute",
+            "--source",
+            str(tmp_path),
+            "--name",
+            "Digits 2",
+            "--destination",
+            "me",
+        ],
     )
     assert result.exit_code == 0, result.output
     label = "Already received" if already_received else "Received"
@@ -206,7 +232,12 @@ def test_retry_refreshes_vendor_grants_without_rebinding_changed_file(
     endpoint = f"{BASE}/vendor-intakes/{destination}"
     file = tmp_path / "clip.mp4"
     file.write_bytes(VIDEO_BYTES)
-    intake = {"intake_name": "Kitchen", "destination_uid": destination, "dataset_path": "/kitchen"}
+    intake = {
+        "intake_name": "Kitchen",
+        "owner": {"type": "user"},
+        "destination_uid": destination,
+        "dataset_path": "/kitchen",
+    }
     respx.post(f"{BASE}/vendor-intakes/named/").mock(
         side_effect=[httpx.Response(503), httpx.Response(200, json=intake)]
     )
@@ -240,7 +271,9 @@ def test_retry_refreshes_vendor_grants_without_rebinding_changed_file(
     )
     received = Mock()
     with Client(api_key="test-key") as client:
-        assert client.datasets.contribute_videos(str(file), name="Kitchen", on_received=received) == "/kitchen"
+        assert (
+            client.datasets.contribute_videos(str(file), owner="me", name="Kitchen", on_received=received) == "/kitchen"
+        )
     assert len(payloads) == 4 and all(payload == payloads[0] for payload in payloads)
     assert payloads[0]["sha256"] == hashlib.sha256(VIDEO_BYTES).hexdigest() and payloads[0]["size"] == len(VIDEO_BYTES)
     assert all(route.call_count == 1 and route.calls.last.request.content == VIDEO_BYTES for route in puts)
@@ -309,3 +342,142 @@ def test_vendor_retry_respects_permanent_errors_and_budget(
     with pytest.raises(httpx.HTTPStatusError):
         contribution.retry_upload_operation(operation)
     assert operation.call_count == attempts and backoff.call_count == attempts - 1
+
+
+@respx.mock
+def test_organization_destination_is_sent_as_an_owner_and_validated(tmp_path: Path) -> None:
+    """The destination is explicit: ``me`` or an organization uid. Anything else sends nothing."""
+    from uuid import uuid4
+
+    (tmp_path / "sample.mp4").write_bytes(VIDEO_BYTES)
+    organization, destination = str(uuid4()), str(uuid4())
+    named = respx.post(f"{BASE}/vendor-intakes/named/").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "owner": {"type": "organization", "uid": organization},
+                "destination_uid": destination,
+                "dataset_path": "/org/kitchen",
+                "capture_dataset_path": "/org/kitchen-captures",
+                "intake_name": "Kitchen",
+            },
+        )
+    )
+    endpoint = f"{BASE}/vendor-intakes/{destination}"
+    respx.post(f"{endpoint}/sources/").mock(
+        return_value=httpx.Response(200, json={"run_uid": str(uuid4()), "upload_uid": str(uuid4()), "complete": True})
+    )
+    respx.post(url__regex=rf"{endpoint}/uploads/.*/complete/").mock(return_value=httpx.Response(200, json={}))
+    respx.post(url__regex=rf"{endpoint}/runs/.*/close/").mock(return_value=httpx.Response(200, json={}))
+    with Client(api_key="test-key") as client:
+        assert client.datasets.contribute_videos(str(tmp_path), name="Kitchen", owner=organization) == "/org/kitchen"
+        assert json.loads(named.calls.last.request.content) == {
+            "name": "Kitchen",
+            "owner": {"type": "organization", "uid": organization},
+        }
+        calls = named.call_count
+        for bad in ("", "someone", "ME", "1234"):
+            with pytest.raises(ValueError, match="destination must be 'me'"):
+                client.datasets.contribute_videos(str(tmp_path), name="Kitchen", owner=bad)
+        assert named.call_count == calls  # a bad destination reaches no server
+
+
+def test_contribute_cli_requires_a_destination(tmp_path: Path) -> None:
+    """A vendor cannot upload to an implicit owner: the CLI refuses a missing --destination."""
+    result = CliRunner().invoke(
+        main,
+        ["import", "contribute", "--source", str(tmp_path), "--name", "Kitchen"],
+        env={"AVALA_API_KEY": "test-key"},
+    )
+    assert result.exit_code == 2
+    assert "Missing option '--destination'" in result.output
+
+
+def test_contribute_cli_passes_the_destination_through(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    with patch("avala.resources.datasets.Datasets.contribute_videos", return_value="/me/kitchen") as contribute:
+        result = CliRunner().invoke(
+            main,
+            [
+                "--api-key",
+                "k",
+                "import",
+                "contribute",
+                "--source",
+                str(tmp_path),
+                "--name",
+                "Kitchen",
+                "--destination",
+                "me",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert contribute.call_args.kwargs["owner"] == "me"
+    assert "MCAP capture" in result.output
+    # The raw intake path is printed too: a video that fails to convert is only visible in ITS review queue.
+    assert "could not be converted" in result.output and "/me/kitchen/review" in result.output
+
+
+@respx.mock
+def test_an_unconfirmed_owner_stops_before_any_file_is_sent(tmp_path: Path) -> None:
+    """A server that ignores the owner answers with a personal destination: nothing may be uploaded to it."""
+    from uuid import uuid4
+
+    (tmp_path / "sample.mp4").write_bytes(VIDEO_BYTES)
+    organization = str(uuid4())
+    respx.post(f"{BASE}/vendor-intakes/named/").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "owner": {"type": "user"},
+                "destination_uid": str(uuid4()),
+                "dataset_path": "/me/kitchen",
+                "intake_name": "Kitchen",
+            },
+        )
+    )
+    sources = respx.post(url__regex=rf"{BASE}/vendor-intakes/.*/sources/")
+    with (
+        Client(api_key="test-key") as client,
+        pytest.raises(ValueError, match="did not confirm the requested destination owner"),
+    ):
+        client.datasets.contribute_videos(str(tmp_path), name="Kitchen", owner=organization)
+    assert sources.call_count == 0
+    # An answer with no owner at all (an older server) is refused the same way.
+    respx.post(f"{BASE}/vendor-intakes/named/").mock(
+        return_value=httpx.Response(
+            200, json={"destination_uid": str(uuid4()), "dataset_path": "/x", "intake_name": "Kitchen"}
+        )
+    )
+    with Client(api_key="test-key") as client, pytest.raises(ValueError, match="did not confirm"):
+        client.datasets.contribute_videos(str(tmp_path), name="Kitchen", owner="me")
+    assert sources.call_count == 0
+
+
+def test_the_cli_prints_the_capture_review_link(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    def fake(self: object, **kwargs: object) -> str:
+        kwargs["on_capture_dataset"]("/@me/datasets/kitchen-captures")  # type: ignore[operator]
+        return "/@me/datasets/kitchen"
+
+    with patch("avala.resources.datasets.Datasets.contribute_videos", fake):
+        result = CliRunner().invoke(
+            main,
+            [
+                "--api-key",
+                "k",
+                "import",
+                "contribute",
+                "--source",
+                str(tmp_path),
+                "--name",
+                "Kitchen",
+                "--destination",
+                "me",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert "/@me/datasets/kitchen-captures/review" in result.output
+    assert "could not be converted appear in the raw intake review: /@me/datasets/kitchen/review" in result.output
