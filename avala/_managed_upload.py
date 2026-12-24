@@ -17,6 +17,17 @@ _MIN_PART_SIZE = 5 * 1024 * 1024
 _MAX_PART_SIZE = 128 * 1024 * 1024
 
 
+def _raise_for_storage(response: httpx.Response) -> None:
+    """``raise_for_status`` without the signed query: whoever holds that URL can write the object until it expires."""
+    if response.is_success:
+        return
+    url = str(response.request.url.copy_with(query=None))
+    bare = httpx.Response(response.status_code, headers=response.headers, request=httpx.Request("PUT", url))
+    raise httpx.HTTPStatusError(
+        f"Storage answered {response.status_code} for {url}", request=bare.request, response=bare
+    )
+
+
 def transfer_managed_upload(
     path: str | os.PathLike[str] | BinaryIO,
     descriptor: dict[str, Any],
@@ -72,7 +83,7 @@ def transfer_managed_upload(
             if response.status_code == 412:
                 transferred_bytes = 0
             else:
-                response.raise_for_status()
+                _raise_for_storage(response)
         if on_sent is not None and transferred_bytes:
             on_sent(transferred_bytes)
     elif method == "MULTIPART":
@@ -95,7 +106,7 @@ def transfer_managed_upload(
             target = signed[0]
             validate_presigned_url(target["url"])
             response = httpx.put(target["url"], headers=target.get("headers", {}), content=part, timeout=timeout)
-            response.raise_for_status()
+            _raise_for_storage(response)
             if on_sent is not None:
                 on_sent(len(part))
 

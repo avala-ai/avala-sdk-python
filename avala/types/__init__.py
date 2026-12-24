@@ -30,7 +30,8 @@ from avala.types.sequence_outcome import (
 from avala.types.slice import Slice, SliceItem
 from avala.types.storage_config import StorageConfig
 from avala.types.task import Task
-from avala.types.vendor_intake import VendorUpload
+from avala._vendor_recording import VendorSidecarInvalid, VendorSidecarUnchecked
+from avala.types.vendor_intake import VendorRecording, VendorRecordingFile, VendorRecordingProblem, VendorUpload
 from avala.types.webhook import Webhook, WebhookDelivery
 
 __all__ = [
@@ -81,6 +82,11 @@ __all__ = [
     "Team",
     "TeamMember",
     "Webhook",
+    "VendorRecording",
+    "VendorRecordingFile",
+    "VendorRecordingProblem",
+    "VendorSidecarInvalid",
+    "VendorSidecarUnchecked",
     "VendorUpload",
     "WebhookDelivery",
 ]

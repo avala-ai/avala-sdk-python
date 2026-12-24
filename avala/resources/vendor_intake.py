@@ -12,17 +12,23 @@ from uuid import UUID
 import httpx
 
 from avala._vendor_contribution import retry_upload_operation, upload_to_intake
+from avala._vendor_recording import upload_recording
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.resources.datasets import _UPLOAD_TIMEOUTS, _intake_owner
-from avala.types.vendor_intake import VendorUpload
+from avala.types.vendor_intake import VendorRecording, VendorUpload
+
+
+def _intake_name(intake: str) -> str:
+    name = intake.strip()
+    if not 1 <= len(name) <= 100:
+        raise ValueError("An intake name must be between 1 and 100 characters.")
+    return name
 
 
 def _prepare(
     intake: str, path: str | os.PathLike[str], remote_path: str | None, owner: str
 ) -> tuple[str, str, str, Any]:
-    name = intake.strip()
-    if not 1 <= len(name) <= 100:
-        raise ValueError("An intake name must be between 1 and 100 characters.")
+    name = _intake_name(intake)
     local = os.fspath(path)
     # The intake keeps the name the file is sent under; by default that is the file's own name.
     remote = remote_path if remote_path is not None else os.path.basename(local)
@@ -68,8 +74,62 @@ class VendorIntake(BaseSyncResource):
         data = retry_upload_operation(partial(self._transport.request, "GET", f"/vendor-intakes/uploads/{uid}/"))
         return VendorUpload.model_validate(data)
 
+    def upload_recording(
+        self,
+        intake: str,
+        sidecar_path: str | os.PathLike[str],
+        *,
+        owner: str = "me",
+        on_sent: Callable[[int], None] | None = None,
+    ) -> VendorRecording:
+        """Upload one recording: its videos together with their IMU, frame times, calibration and audio.
+
+        ``sidecar_path`` is the recording's sidecar JSON. It names every other file, and they must lie in the same
+        folder. All of them become one capture. The sidecar is checked before any video is sent: a refused one raises
+        :class:`avala.types.VendorSidecarInvalid`, and you can correct it and call this again. If there is no verdict
+        within ten minutes, or the check breaks off, it raises :class:`avala.types.VendorSidecarUnchecked`: call this
+        again to continue.
+
+        The call returns when the bytes are sent. The server then checks them, so the status is usually still
+        ``awaiting_files``; use :meth:`get_recording` to follow it until it is ``converted`` or ``failed``. Sending the
+        same recording again sends only what is missing. A recording whose conversion has started takes no more files:
+        ``files_missing`` then lists what it was made without.
+        """
+        state = upload_recording(
+            os.fspath(sidecar_path),
+            intake=_intake_name(intake),
+            owner=_intake_owner(owner),
+            request=self._transport.request,
+            timeout=httpx.Timeout(_UPLOAD_TIMEOUTS),
+            on_sent=on_sent,
+        )
+        return VendorRecording.model_validate(state)
+
+    def get_recording(self, recording_uid: str) -> VendorRecording:
+        """The current state of a recording, as the server observes it."""
+        uid = UUID(str(recording_uid))
+        data = retry_upload_operation(partial(self._transport.request, "GET", f"/vendor-intakes/recordings/{uid}/"))
+        return VendorRecording.model_validate(data)
+
+    def finish_recording(self, recording_uid: str) -> VendorRecording:
+        """Convert a recording with the files that arrived. Needed only when a registered file will never be sent."""
+        uid = UUID(str(recording_uid))
+        data = retry_upload_operation(
+            partial(self._transport.request, "POST", f"/vendor-intakes/recordings/{uid}/done/", json={})
+        )
+        return VendorRecording.model_validate(data)
+
 
 class AsyncVendorIntake(BaseAsyncResource):
+    def _threadsafe_request(self) -> Callable[..., Any]:
+        """The async transport for a worker thread: each call runs on the caller's loop."""
+        loop = asyncio.get_running_loop()
+
+        def request(method: str, path: str, **kwargs: Any) -> Any:
+            return asyncio.run_coroutine_threadsafe(self._transport.request(method, path, **kwargs), loop).result()
+
+        return request
+
     async def upload_file(
         self,
         intake: str,
@@ -85,18 +145,13 @@ class AsyncVendorIntake(BaseAsyncResource):
         multi-gigabyte transfer; each API call is made on the caller's loop through the async transport.
         """
         name, local, remote, owner_body = _prepare(intake, path, remote_path, owner)
-        loop = asyncio.get_running_loop()
-
-        def request(method: str, path: str, **kwargs: Any) -> Any:
-            return asyncio.run_coroutine_threadsafe(self._transport.request(method, path, **kwargs), loop).result()
-
         status = await asyncio.to_thread(
             upload_to_intake,
             local,
             intake=name,
             remote_path=remote,
             owner=owner_body,
-            request=request,
+            request=self._threadsafe_request(),
             timeout=httpx.Timeout(_UPLOAD_TIMEOUTS),
             on_sent=on_sent,
         )
@@ -107,3 +162,35 @@ class AsyncVendorIntake(BaseAsyncResource):
         uid = UUID(str(upload_uid))
         data = await self._transport.request("GET", f"/vendor-intakes/uploads/{uid}/")
         return VendorUpload.model_validate(data)
+
+    async def upload_recording(
+        self,
+        intake: str,
+        sidecar_path: str | os.PathLike[str],
+        *,
+        owner: str = "me",
+        on_sent: Callable[[int], None] | None = None,
+    ) -> VendorRecording:
+        """Async form of :meth:`VendorIntake.upload_recording`, on a worker thread like :meth:`upload_file`."""
+        state = await asyncio.to_thread(
+            upload_recording,
+            os.fspath(sidecar_path),
+            intake=_intake_name(intake),
+            owner=_intake_owner(owner),
+            request=self._threadsafe_request(),
+            timeout=httpx.Timeout(_UPLOAD_TIMEOUTS),
+            on_sent=on_sent,
+        )
+        return VendorRecording.model_validate(state)
+
+    async def get_recording(self, recording_uid: str) -> VendorRecording:
+        """The current state of a recording, as the server observes it."""
+        uid = UUID(str(recording_uid))
+        data = await self._transport.request("GET", f"/vendor-intakes/recordings/{uid}/")
+        return VendorRecording.model_validate(data)
+
+    async def finish_recording(self, recording_uid: str) -> VendorRecording:
+        """Async form of :meth:`VendorIntake.finish_recording`."""
+        uid = UUID(str(recording_uid))
+        data = await self._transport.request("POST", f"/vendor-intakes/recordings/{uid}/done/", json={})
+        return VendorRecording.model_validate(data)
