@@ -571,6 +571,12 @@ def wait_dataset(
     help="Skip files a previous interrupted run already uploaded (default: resume)",
 )
 @click.option(
+    "--follow-symlinks",
+    is_flag=True,
+    default=False,
+    help="Upload what links point to, including links that leave the source folder (default: refuse those)",
+)
+@click.option(
     "--dry-run",
     is_flag=True,
     default=False,
@@ -607,6 +613,7 @@ def upload_dataset(
     aws_profile: str | None,
     workers: int,
     resume: bool,
+    follow_symlinks: bool,
     dry_run: bool,
     wait_after: bool,
     wait_timeout: float,
@@ -635,7 +642,7 @@ def upload_dataset(
 
     # Same walk the resource layer uses, so --dry-run lists exactly what the
     # upload will send.
-    local_files = gather_local_files(source)
+    local_files = gather_local_files(source, follow_symlinks=follow_symlinks)
     if not local_files:
         raise click.ClickException(f"No files found in {source}")
 

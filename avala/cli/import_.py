@@ -75,6 +75,12 @@ def list_importers() -> None:
     default=True,
     help="Skip files a previous interrupted run already uploaded (default: resume)",
 )
+@click.option(
+    "--follow-symlinks",
+    is_flag=True,
+    default=False,
+    help="Upload what links point to, including links that leave the source folder (default: refuse those)",
+)
 @click.option("--wait/--no-wait", "wait_after", default=False, help="Wait for indexing to finish")
 @click.pass_context
 def import_folder_cmd(
@@ -87,6 +93,7 @@ def import_folder_cmd(
     organization_uid: str | None,
     workers: int,
     resume: bool,
+    follow_symlinks: bool,
     wait_after: bool,
 ) -> None:
     """Create a dataset from a local file or directory (auto-detects data type)."""
@@ -103,6 +110,7 @@ def import_folder_cmd(
         organization_uid=organization_uid,
         workers=workers,
         resume=resume,
+        follow_symlinks=follow_symlinks,
         wait=wait_after,
     )
     click.echo(

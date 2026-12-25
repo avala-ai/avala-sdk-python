@@ -32,23 +32,27 @@ class UnsupportedLeRobotVersion(ValueError):
     """The dataset is not in the LeRobot v3 layout."""
 
 
-def video_file(root: Path, info: Dict[str, Any], ep: Dict[str, Any], key: str) -> Path:
-    """The mp4 holding camera ``key`` of episode ``ep``, from ``info["video_path"]``.
+def _dataset_file(root: Path, relative: str, what: str) -> Path:
+    """``relative`` under ``root``, for a path that ``info.json`` supplies.
 
-    The template comes from the dataset, so a formatted path that is absolute or climbs out
-    with ``..`` is refused: it would read (and an import would upload) a file outside the
-    dataset. Symlinks are allowed, because the Hugging Face cache stores files as links.
+    A path that is absolute or contains ``..`` is refused: it would read (and an import would
+    upload) a file outside the dataset. The check is on the text and does not resolve links,
+    because the Hugging Face cache stores every file as a link to another folder.
     """
-    rel = Path(
-        str(info["video_path"]).format(
-            video_key=key,
-            chunk_index=int(ep[f"videos/{key}/chunk_index"]),
-            file_index=int(ep[f"videos/{key}/file_index"]),
-        )
-    )
+    rel = Path(relative)
     if rel.is_absolute() or rel.anchor or ".." in rel.parts:
-        raise ValueError(f"video path {str(rel)!r} for {key!r} is not inside the dataset")
+        raise ValueError(f"{what} {str(rel)!r} is not inside the dataset")
     return Path(root) / rel
+
+
+def video_file(root: Path, info: Dict[str, Any], ep: Dict[str, Any], key: str) -> Path:
+    """The mp4 holding camera ``key`` of episode ``ep``, from ``info["video_path"]``."""
+    relative = str(info["video_path"]).format(
+        video_key=key,
+        chunk_index=int(ep[f"videos/{key}/chunk_index"]),
+        file_index=int(ep[f"videos/{key}/file_index"]),
+    )
+    return _dataset_file(root, relative, f"video path for {key!r}")
 
 
 def _pq() -> Any:
@@ -213,7 +217,8 @@ class LeRobotV3Dataset:
     def _data_table(self, chunk: int, file: int) -> Any:
         key = (chunk, file)
         if key not in self._tables:
-            path = self.root / str(self.info.get("data_path") or L.DATA_PATH).format(chunk_index=chunk, file_index=file)
+            relative = str(self.info.get("data_path") or L.DATA_PATH).format(chunk_index=chunk, file_index=file)
+            path = _dataset_file(self.root, relative, "data path")
             self._tables = {key: _pq().read_table(str(path))}  # keep one file resident
         return self._tables[key]
 

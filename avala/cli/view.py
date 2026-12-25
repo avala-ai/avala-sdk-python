@@ -12,6 +12,8 @@ Security notes:
 * The server binds to loopback only and serves exactly one pre-opened file. It
   never maps a request path onto the filesystem, so there is no path-traversal
   surface (CWE-22).
+* A request must name a loopback host with the bound port, and must use the
+  random path chosen when the server started. Anything else gets an empty error.
 * Cross-origin reads from the hosted viewer are allowed via permissive CORS.
   Because only a single, user-chosen local file is exposed on an ephemeral
   loopback port, ``Access-Control-Allow-Origin: *`` is acceptable here.
@@ -20,6 +22,7 @@ Security notes:
 from __future__ import annotations
 
 import os
+import secrets
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -73,21 +76,30 @@ def _origin_of(url: str) -> str:
     return f"{scheme}://{host}:{port}"
 
 
-# Opaque path the loopback file is served under. The local server ignores the
-# request path (it always serves the one file), so this reveals nothing — unlike
-# the real basename, which can carry customer/route/project identifiers.
-_SERVED_PATH = "recording.mcap"
+# Opaque name the loopback file is served under, after a random folder. It reveals
+# nothing — unlike the real basename, which can carry customer/route/project identifiers.
+_SERVED_NAME = "recording.mcap"
+
+_LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
-def build_viewer_url(viewer_base: str, port: int, *, host: str = "127.0.0.1") -> str:
+def _is_loopback_host(value: str, port: int) -> bool:
+    """Whether a ``Host`` header names this machine and the bound port."""
+    allowed = {f"{name}:{port}" for name in _LOOPBACK_NAMES}
+    if port == _DEFAULT_PORTS["http"]:
+        allowed.update(_LOOPBACK_NAMES)  # clients leave out the scheme's default port
+    return value.strip().lower() in allowed
+
+
+def build_viewer_url(viewer_base: str, port: int, *, path: str, host: str = "127.0.0.1") -> str:
     """Compose the hosted-viewer URL that auto-loads the locally served file.
 
     The Mission Control ``/mcap`` route reads ``?url=`` (the file to fetch); the
     ``utm_*`` params ride along for funnel attribution and are ignored by the
-    route parser. The local basename is deliberately kept out of the query so it
+    route parser. ``path`` is the server's ``served_path``. The local basename is deliberately kept out of the query so it
     never reaches the hosted app / edge logs — only the loopback URL is sent.
     """
-    local_url = f"http://{host}:{port}/{_SERVED_PATH}"
+    local_url = f"http://{host}:{port}/{path}"
     params = {"url": local_url, **_FUNNEL_PARAMS}
     return f"{viewer_base.rstrip('/')}/mcap?{urlencode(params)}"
 
@@ -105,6 +117,7 @@ class _McapFileServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], file_path: Path, allowed_origin: str | None) -> None:
         super().__init__(address, _McapRangeHandler)
         self.file_name = file_path.name
+        self.served_path = f"{secrets.token_urlsafe(16)}/{_SERVED_NAME}"
         self.allowed_origin = allowed_origin
         # Open the file once and serve every request from this descriptor for the
         # server's lifetime. Reading through the fd (never re-opening by path)
@@ -202,9 +215,26 @@ class _McapRangeHandler(BaseHTTPRequestHandler):
             return None
         return start, end
 
+    def _refused(self) -> bool:
+        """Answer a request for another host or path with an empty error, and say so."""
+        server = self._server
+        hosts = self.headers.get_all("Host") or []
+        if len(hosts) != 1 or not _is_loopback_host(hosts[0], int(server.server_address[1])):
+            status = 421
+        elif not secrets.compare_digest(self.path.encode(), f"/{server.served_path}".encode()):
+            status = 404
+        else:
+            return False
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return True
+
     # -- verb handlers -----------------------------------------------------
 
     def do_OPTIONS(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler dispatch)
+        if self._refused():
+            return
         self.send_response(204)
         self._send_cors_headers()
         # Private Network Access: an HTTPS page fetching a loopback address makes
@@ -218,6 +248,8 @@ class _McapRangeHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_HEAD(self) -> None:  # noqa: N802
+        if self._refused():
+            return
         server = self._server
         self.send_response(200)
         self._send_cors_headers()
@@ -228,6 +260,8 @@ class _McapRangeHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
+        if self._refused():
+            return
         server = self._server
         size = server.file_size
         range_header = self.headers.get("Range")
@@ -335,7 +369,7 @@ def view(file: Path, port: int, viewer_url: str, no_browser: bool, force: bool) 
             f"{file} does not look like an MCAP file (missing \\x89MCAP magic). Pass --force to serve it anyway."
         )
     bound_host, bound_port = str(server.server_address[0]), int(server.server_address[1])
-    url = build_viewer_url(viewer_url, bound_port, host=bound_host)
+    url = build_viewer_url(viewer_url, bound_port, path=server.served_path, host=bound_host)
 
     click.echo(f"→ serving {click.style(file.name, bold=True)} on http://{bound_host}:{bound_port} (local only)")
     click.echo(f"→ opening {click.style(url, fg='cyan')}")

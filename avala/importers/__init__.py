@@ -140,6 +140,7 @@ def import_folder(
     wait_timeout: float = 3600.0,
     organization_uid: Optional[str] = None,
     resume: bool = True,
+    follow_symlinks: bool = False,
 ) -> "Dataset":
     """Create a Mission Control dataset from a local file or directory.
 
@@ -150,10 +151,14 @@ def import_folder(
     Pass ``organization_uid`` to create the dataset under an organization instead
     of the calling user. Uploads resume from ``~/.avala/uploads/`` by default, so
     a re-run after an interrupted transfer picks up where it stopped.
+
+    A link that leaves ``source`` raises ``ValueError`` before anything is sent. Pass
+    ``follow_symlinks=True`` to upload what such links point to, for example when
+    ``source`` is a Hugging Face cache folder.
     """
     from avala.resources.datasets import gather_local_files
 
-    files = gather_local_files(source)
+    files = gather_local_files(source, follow_symlinks=follow_symlinks)
     if not files:
         raise ValueError(f"no files found in {source}")
     resolved_type = data_type or detect_data_type(files)
@@ -173,6 +178,7 @@ def import_folder(
         wait_timeout=wait_timeout,
         organization_uid=organization_uid,
         resume=resume,
+        follow_symlinks=follow_symlinks,
     )
 
 

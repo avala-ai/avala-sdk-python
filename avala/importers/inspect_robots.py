@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import math
 import re
 import zlib
@@ -348,6 +349,20 @@ def _pick_success_key(epochs: Sequence[Mapping[str, Any]], success_key: Optional
     )
 
 
+def _is_inside(path: Path, log_dir: Path) -> bool:
+    """Whether ``path`` is in the folder that holds the log, with links resolved."""
+    # Not ``path.resolve()``, which raises for a link back to itself on some Python versions.
+    folder, target = Path(os.path.realpath(log_dir)), Path(os.path.realpath(path))
+    return target == folder or folder in target.parents
+
+
+def _require_inside(path: Path, log_dir: Path, what: str) -> Path:
+    """``path``, for a location the log names. The log may only name its own folder's files."""
+    if not _is_inside(path, log_dir):
+        raise ValueError(f"{what} {str(path)!r} is outside the log folder; copy it next to the log and try again")
+    return path
+
+
 def _count_steps(actions_file: Optional[Path]) -> Optional[int]:
     if actions_file is None or not actions_file.is_file():
         return None
@@ -407,7 +422,11 @@ def map_eval_log(
             trial_id = f"{_safe(scene_id)}-e{epoch_index}"
             trial_meta = dict(trial_metas[epoch_index]) if epoch_index < len(trial_metas) else {}
             actions_rel = trial_meta.get("actions") if isinstance(trial_meta.get("actions"), str) else None
-            actions_file = base_dir / actions_rel if (base_dir is not None and actions_rel) else None
+            actions_file = (
+                _require_inside(base_dir / actions_rel, base_dir, "actions file")
+                if (base_dir is not None and actions_rel)
+                else None
+            )
             steps = _count_steps(actions_file)
             if steps is None:
                 steps = int(scores["episode_length"]) if _number(scores.get("episode_length")) is not None else None
@@ -496,11 +515,18 @@ def _frames_dir(data: Mapping[str, Any], log_path: Path) -> Optional[Path]:
     recorded = (data.get("stats") or {}).get("frames_dir")
     if not recorded:
         return None
-    candidates = [Path(recorded), log_path.parent / recorded, log_path.parent / "frames" / Path(recorded).name]
-    return next((candidate for candidate in candidates if candidate.is_dir()), None)
+    log_dir = log_path.parent
+    candidates = [Path(recorded), log_dir / recorded, log_dir / "frames" / Path(recorded).name]
+    found = [candidate for candidate in candidates if candidate.is_dir()]
+    if not found:
+        return None
+    # The recorded path is from the machine that ran the evaluation, so one that exists here but
+    # is elsewhere loses to the log's own frames. With no other candidate it is refused.
+    inside = [candidate for candidate in found if _is_inside(candidate, log_dir)]
+    return inside[0] if inside else _require_inside(found[0], log_dir, "frames folder")
 
 
-def _trial_frames(frames_dir: Optional[Path], scene_id: str, epoch: int) -> Dict[int, Dict[str, Path]]:
+def _trial_frames(frames_dir: Optional[Path], scene_id: str, epoch: int, log_dir: Path) -> Dict[int, Dict[str, Path]]:
     """``{t: {camera: path}}`` for one trial.
 
     ``FrameStore`` names frames ``<_safe(scene-eN)>_<_safe(camera)>_<t:06d>.npy``. Note the
@@ -516,7 +542,7 @@ def _trial_frames(frames_dir: Optional[Path], scene_id: str, epoch: int) -> Dict
         if match is None:
             continue
         camera = path.name[len(prefix) : match.start()]
-        by_t.setdefault(int(match.group(1)), {})[camera] = path
+        by_t.setdefault(int(match.group(1)), {})[camera] = _require_inside(path, log_dir, "frame")
     return by_t
 
 
@@ -563,7 +589,7 @@ def _write_trial_mcaps(
     frames_dir = _frames_dir(data, log_path)
     updated: List[TrialMapping] = []
     for row in rows:
-        frames = _trial_frames(frames_dir, row.scene_id, row.epoch)
+        frames = _trial_frames(frames_dir, row.scene_id, row.epoch, log_path.parent)
         has_actions = bool(row.metadata.get("steps")) and row.actions_path is not None
         if not has_actions and not frames:
             updated.append(replace(row, status="no_trace", reason=f"{row.reason}; no recorded steps to convert"))

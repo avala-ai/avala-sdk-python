@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from avala._pagination import CursorPage
@@ -80,8 +81,15 @@ _UPLOAD_TIMEOUTS = (30.0, 300.0, 600.0, 60.0)
 _STATE_DIR = STATE_DIR / "datasets"
 
 
-def gather_local_files(source: str) -> list[tuple[str, str]]:
+def gather_local_files(source: str, *, follow_symlinks: bool = False) -> list[tuple[str, str]]:
     """Return ``(local_path, file_path_in_dataset)`` for a file or directory tree.
+
+    A link that leaves ``source`` raises ``ValueError``: uploading a folder sends only what is
+    in that folder. Links to files inside it are uploaded, and links to directories inside it
+    are skipped, because those files are already in the walk. ``follow_symlinks=True`` follows
+    every link instead, to files and to directories. ``source`` itself may be a link. A link
+    that leads nowhere, because its target is missing or it leads back to itself, always raises,
+    ``source`` included. A ``source`` that does not exist at all gives an empty list.
 
     Skips the resume-state directory when it falls inside ``source``. Uploading
     from ``~`` (or any other ancestor of ``~/.avala/uploads``) would otherwise
@@ -101,7 +109,6 @@ def gather_local_files(source: str) -> list[tuple[str, str]]:
     exclusion.
     """
     import os
-    from pathlib import Path
 
     root_path = Path(source)
     # ``_STATE_DIR`` is what tests monkeypatch, so derive from it rather than
@@ -121,7 +128,7 @@ def gather_local_files(source: str) -> list[tuple[str, str]]:
     # validation then correctly aborts on.
     try:
         resolved = root_path.resolve()
-    except OSError:  # pragma: no cover - unreadable parent
+    except (OSError, RuntimeError):  # an unreadable parent, or a link that leads back to itself
         resolved = root_path
     if resolved == state_root or state_root in resolved.parents:
         raise ValueError(
@@ -130,10 +137,21 @@ def gather_local_files(source: str) -> list[tuple[str, str]]:
             "include files this run is still writing. Point --source at your data instead."
         )
 
+    if root_path.is_symlink() and not root_path.exists():
+        raise ValueError(f"{source!r} is a link that does not lead to a file or folder.")
     if root_path.is_file():
         return [(str(root_path), root_path.name)]
     out: list[tuple[str, str]] = []
-    for root, dirs, files in os.walk(root_path):
+    # The real directories on the way down to each walked one, so that following a link back up
+    # the tree ends instead of repeating it.
+    above: dict[str, frozenset[Path]] = {}
+    for root, dirs, files in os.walk(root_path, followlinks=follow_symlinks):
+        for name in sorted((*dirs, *files)):
+            _check_link(Path(root, name), root_path, resolved, state_root, follow_symlinks)
+        if follow_symlinks:
+            chain = above.pop(root, frozenset()) | {Path(root).resolve()}
+            dirs[:] = [d for d in dirs if Path(root, d).resolve(strict=False) not in chain]
+            above.update((os.path.join(root, d), chain) for d in dirs)
         # Prune in place so os.walk does not descend into it at all.
         dirs[:] = [d for d in dirs if Path(root, d).resolve(strict=False) != state_root]
         for fname in sorted(files):
@@ -154,6 +172,26 @@ def gather_local_files(source: str) -> list[tuple[str, str]]:
                 continue
             out.append((str(local_path), local_path.relative_to(root_path).as_posix()))
     return out
+
+
+def _check_link(path: Path, source: Path, resolved_source: Path, state_root: Path, follow: bool) -> None:
+    """Raise if ``path`` is a link the walk may not use: one that leaves the source, or leads nowhere."""
+    import os
+
+    if not path.is_symlink():
+        return
+    name = path.relative_to(source).as_posix()
+    # Not ``path.resolve()``, which raises for a link back to itself on some Python versions.
+    target = Path(os.path.realpath(path))
+    if target == state_root or state_root in target.parents:
+        return  # never uploaded: the walk skips upload state
+    if not follow and target != resolved_source and resolved_source not in target.parents:
+        raise ValueError(
+            f"{name!r} is a link that leaves the source folder. Copy the files into the folder, or follow "
+            "links with follow_symlinks=True (--follow-symlinks on the command line)."
+        )
+    if not path.exists():
+        raise ValueError(f"{name!r} is a link that does not lead to a file or folder. Remove it or restore its target.")
 
 
 def _build_frame(frames: list[dict[str, Any]], frame_idx: int, sequence_uid: str) -> DatasetFrame:
@@ -370,7 +408,6 @@ class Datasets(BaseSyncResource):
         confirmed, before any file is sent. The destination's resolved owner must equal ``owner``, or nothing is sent.
         """
         from functools import partial
-        from pathlib import Path
         from uuid import UUID, uuid4
 
         import httpx
@@ -1296,6 +1333,7 @@ class Datasets(BaseSyncResource):
         metadata: dict[str, Any] | None = None,
         resume: bool = True,
         check_quota: bool = True,
+        follow_symlinks: bool = False,
     ) -> Dataset:
         """Upload a local file or directory and create a dataset from it.
 
@@ -1311,10 +1349,13 @@ class Datasets(BaseSyncResource):
         413 mid-run if the picture changes, which :meth:`upload_files` surfaces
         as :class:`~avala.errors.QuotaExceededError`. Set it to ``False`` to skip
         the extra round-trip.
+
+        A link that leaves ``source`` raises ``ValueError`` before anything is sent.
+        Pass ``follow_symlinks=True`` to upload what such links point to.
         """
         import os
 
-        files = gather_local_files(source)
+        files = gather_local_files(source, follow_symlinks=follow_symlinks)
         if not files:
             raise ValueError(f"no files found in {source}")
         # Keyed on the dataset NAME, not the slug. The remote prefix is

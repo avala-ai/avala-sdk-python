@@ -57,22 +57,22 @@ class _RunningServer:
         self._server.server_close()
         self._thread.join(timeout=5)
 
-    def url(self, name: str) -> str:
-        return f"http://127.0.0.1:{self.port}/{name}"
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/{self._server.served_path}"
 
 
 # --- pure helpers ---------------------------------------------------------
 
 
 def test_build_viewer_url_composes_route_and_params():
-    url = build_viewer_url("https://avala.ai", 8731)
+    url = build_viewer_url("https://avala.ai", 8731, path="abc/recording.mcap")
     parsed = urlparse(url)
     assert parsed.scheme == "https"
     assert parsed.netloc == "avala.ai"
     assert parsed.path == "/mcap"
     qs = parse_qs(parsed.query)
     # Served under an opaque path — never the real local basename.
-    assert qs["url"] == ["http://127.0.0.1:8731/recording.mcap"]
+    assert qs["url"] == ["http://127.0.0.1:8731/abc/recording.mcap"]
     # Funnel attribution rides along.
     assert qs["utm_source"] == ["cli"]
     assert qs["utm_medium"] == ["avala_view"]
@@ -82,7 +82,7 @@ def test_build_viewer_url_composes_route_and_params():
 def test_build_viewer_url_omits_local_filename():
     # Privacy: the real basename (which may carry customer/route identifiers)
     # must not appear anywhere in the hosted URL sent to avala.ai.
-    url = build_viewer_url("https://avala.ai", 8731)
+    url = build_viewer_url("https://avala.ai", 8731, path="abc/recording.mcap")
     assert "drive" not in url
     assert "file=" not in url
 
@@ -106,11 +106,11 @@ def test_origin_of_normalizes_default_ports():
 
 
 def test_build_viewer_url_trims_trailing_slash():
-    url = build_viewer_url("https://staging.example.com/", 9000)
+    url = build_viewer_url("https://staging.example.com/", 9000, path="abc/recording.mcap")
     parsed = urlparse(url)
     assert parsed.netloc == "staging.example.com"
     qs = parse_qs(parsed.query)
-    assert qs["url"] == ["http://127.0.0.1:9000/recording.mcap"]
+    assert qs["url"] == ["http://127.0.0.1:9000/abc/recording.mcap"]
 
 
 # --- range server ---------------------------------------------------------
@@ -119,7 +119,7 @@ def test_build_viewer_url_trims_trailing_slash():
 def test_server_full_get_returns_whole_file(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        status, headers, body = _get(srv.url(path.name))
+        status, headers, body = _get(srv.url())
     assert status == 200
     assert body == _BODY
     assert headers["accept-ranges"] == "bytes"
@@ -131,7 +131,7 @@ def test_server_full_get_returns_whole_file(tmp_path):
 def test_server_honors_byte_range(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        status, headers, body = _get(srv.url(path.name), {"Range": "bytes=8-15"})
+        status, headers, body = _get(srv.url(), {"Range": "bytes=8-15"})
     assert status == 206
     assert body == _BODY[8:16]
     assert headers["content-range"] == f"bytes 8-15/{len(_BODY)}"
@@ -141,7 +141,7 @@ def test_server_honors_byte_range(tmp_path):
 def test_server_honors_suffix_range(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        status, headers, body = _get(srv.url(path.name), {"Range": "bytes=-16"})
+        status, headers, body = _get(srv.url(), {"Range": "bytes=-16"})
     assert status == 206
     assert body == _BODY[-16:]
     assert headers["content-range"] == f"bytes {len(_BODY) - 16}-{len(_BODY) - 1}/{len(_BODY)}"
@@ -150,7 +150,7 @@ def test_server_honors_suffix_range(tmp_path):
 def test_server_open_ended_range(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        status, _headers, body = _get(srv.url(path.name), {"Range": "bytes=2040-"})
+        status, _headers, body = _get(srv.url(), {"Range": "bytes=2040-"})
     assert status == 206
     assert body == _BODY[2040:]
 
@@ -158,7 +158,7 @@ def test_server_open_ended_range(tmp_path):
 def test_server_unsatisfiable_range_returns_416(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        status, headers, _body = _get(srv.url(path.name), {"Range": f"bytes={len(_BODY) + 10}-"})
+        status, headers, _body = _get(srv.url(), {"Range": f"bytes={len(_BODY) + 10}-"})
     assert status == 416
     assert headers["content-range"] == f"bytes */{len(_BODY)}"
 
@@ -166,7 +166,7 @@ def test_server_unsatisfiable_range_returns_416(tmp_path):
 def test_server_head_reports_size_without_body(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        req = urllib.request.Request(srv.url(path.name), method="HEAD")
+        req = urllib.request.Request(srv.url(), method="HEAD")
         with urllib.request.urlopen(req) as resp:  # noqa: S310
             assert resp.status == 200
             assert resp.headers["Content-Length"] == str(len(_BODY))
@@ -177,7 +177,7 @@ def test_server_head_reports_size_without_body(tmp_path):
 def test_server_options_preflight_allows_cors_and_range(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        req = urllib.request.Request(srv.url(path.name), method="OPTIONS", headers={"Origin": _VIEWER_ORIGIN})
+        req = urllib.request.Request(srv.url(), method="OPTIONS", headers={"Origin": _VIEWER_ORIGIN})
         with urllib.request.urlopen(req) as resp:  # noqa: S310
             assert resp.status == 204
             assert resp.headers["Access-Control-Allow-Origin"] == _VIEWER_ORIGIN
@@ -191,7 +191,7 @@ def test_server_grants_private_network_access_preflight(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
         req = urllib.request.Request(
-            srv.url(path.name),
+            srv.url(),
             method="OPTIONS",
             headers={
                 "Origin": _VIEWER_ORIGIN,
@@ -207,7 +207,7 @@ def test_server_grants_private_network_access_preflight(tmp_path):
 def test_server_echoes_origin_on_get(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
-        _status, headers, _body = _get(srv.url(path.name), {"Origin": _VIEWER_ORIGIN})
+        _status, headers, _body = _get(srv.url(), {"Origin": _VIEWER_ORIGIN})
     assert headers["access-control-allow-origin"] == _VIEWER_ORIGIN
     assert "origin" in headers.get("vary", "").lower()
 
@@ -218,7 +218,7 @@ def test_server_denies_foreign_origin(tmp_path):
     path = _write_mcap(tmp_path)
     with _RunningServer(path, allowed_origin=_VIEWER_ORIGIN) as srv:
         req = urllib.request.Request(
-            srv.url(path.name),
+            srv.url(),
             method="OPTIONS",
             headers={
                 "Origin": "https://evil.example.com",
@@ -231,13 +231,13 @@ def test_server_denies_foreign_origin(tmp_path):
             assert "Access-Control-Allow-Private-Network" not in resp.headers
 
 
-def test_server_serves_only_its_file_regardless_of_path(tmp_path):
-    # No path-traversal surface: any request path returns the one served file.
+def test_server_does_not_serve_other_paths(tmp_path):
+    # The request path is compared with the served one, never looked up on disk.
     path = _write_mcap(tmp_path)
     with _RunningServer(path) as srv:
         status, _headers, body = _get(f"http://127.0.0.1:{srv.port}/../../etc/passwd")
-    assert status == 200
-    assert body == _BODY
+    assert status == 404
+    assert body == b""
 
 
 @pytest.mark.skipif(not hasattr(__import__("os"), "symlink"), reason="requires symlink support")
@@ -259,7 +259,7 @@ def test_server_reads_held_fd_after_symlink_swap(tmp_path):
     with _RunningServer(link) as srv:
         link.unlink()
         os.symlink(real_b, link)  # swap the name to a different inode
-        status, _headers, body = _get(srv.url("link.mcap"))
+        status, _headers, body = _get(srv.url())
     assert status == 200
     assert body == _BODY  # still the original file's bytes, not b.mcap's
 
