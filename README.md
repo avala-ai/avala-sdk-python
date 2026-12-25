@@ -146,6 +146,14 @@ if page.has_more:
     next_page = client.datasets.list(cursor=page.next_cursor)
 ```
 
+## Identifiers
+
+Pass identifiers, slugs and owner names as raw text. The SDK encodes each one
+exactly once as a single URL path segment, so do not encode them yourself: a
+value such as `a%20b` is treated as literal text. Empty values, `.`, `..`, and
+values containing a slash, a backslash or a control character are rejected
+before a request is made. So are the percent-encoded forms, such as `a%2Fb`.
+
 ## Error Handling
 
 ```python

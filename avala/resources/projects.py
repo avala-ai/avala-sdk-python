@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.project import Project
 
@@ -17,7 +18,7 @@ _LIST_PATH = "/users/me/projects/"
 
 
 def _detail_path(uid: str) -> str:
-    return f"/users/me/projects/{uid}/"
+    return f"/users/me/projects/{encode_path_segment(uid, 'uid')}/"
 
 
 class Projects(BaseSyncResource):

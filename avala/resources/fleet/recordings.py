@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.fleet import Recording
 
@@ -30,7 +31,7 @@ class FleetRecordings(BaseSyncResource):
         return self._transport.request_page("/fleet/recordings/", Recording, params=params or None)
 
     def get(self, recording_id: str) -> Recording:
-        data = self._transport.request("GET", f"/fleet/recordings/{recording_id}/")
+        data = self._transport.request("GET", f"/fleet/recordings/{encode_path_segment(recording_id, 'recording_id')}/")
         return Recording.model_validate(data)
 
     def update(
@@ -45,11 +46,13 @@ class FleetRecordings(BaseSyncResource):
             payload["status"] = status
         if tags is not None:
             payload["tags"] = tags
-        data = self._transport.request("PATCH", f"/fleet/recordings/{recording_id}/", json=payload)
+        data = self._transport.request(
+            "PATCH", f"/fleet/recordings/{encode_path_segment(recording_id, 'recording_id')}/", json=payload
+        )
         return Recording.model_validate(data)
 
     def delete(self, recording_id: str) -> None:
-        self._transport.request("DELETE", f"/fleet/recordings/{recording_id}/")
+        self._transport.request("DELETE", f"/fleet/recordings/{encode_path_segment(recording_id, 'recording_id')}/")
 
 
 class AsyncFleetRecordings(BaseAsyncResource):
@@ -73,7 +76,9 @@ class AsyncFleetRecordings(BaseAsyncResource):
         return await self._transport.request_page("/fleet/recordings/", Recording, params=params or None)
 
     async def get(self, recording_id: str) -> Recording:
-        data = await self._transport.request("GET", f"/fleet/recordings/{recording_id}/")
+        data = await self._transport.request(
+            "GET", f"/fleet/recordings/{encode_path_segment(recording_id, 'recording_id')}/"
+        )
         return Recording.model_validate(data)
 
     async def update(
@@ -88,8 +93,12 @@ class AsyncFleetRecordings(BaseAsyncResource):
             payload["status"] = status
         if tags is not None:
             payload["tags"] = tags
-        data = await self._transport.request("PATCH", f"/fleet/recordings/{recording_id}/", json=payload)
+        data = await self._transport.request(
+            "PATCH", f"/fleet/recordings/{encode_path_segment(recording_id, 'recording_id')}/", json=payload
+        )
         return Recording.model_validate(data)
 
     async def delete(self, recording_id: str) -> None:
-        await self._transport.request("DELETE", f"/fleet/recordings/{recording_id}/")
+        await self._transport.request(
+            "DELETE", f"/fleet/recordings/{encode_path_segment(recording_id, 'recording_id')}/"
+        )

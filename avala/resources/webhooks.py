@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.webhook import Webhook, WebhookDelivery
 
@@ -19,7 +20,7 @@ class Webhooks(BaseSyncResource):
         return self._transport.request_page("/webhooks/", Webhook, params=params or None)
 
     def get(self, uid: str) -> Webhook:
-        data = self._transport.request("GET", f"/webhooks/{uid}/")
+        data = self._transport.request("GET", f"/webhooks/{encode_path_segment(uid, 'uid')}/")
         return Webhook.model_validate(data)
 
     def create(
@@ -53,14 +54,14 @@ class Webhooks(BaseSyncResource):
             payload["events"] = events
         if is_active is not None:
             payload["is_active"] = is_active
-        data = self._transport.request("PATCH", f"/webhooks/{uid}/", json=payload)
+        data = self._transport.request("PATCH", f"/webhooks/{encode_path_segment(uid, 'uid')}/", json=payload)
         return Webhook.model_validate(data)
 
     def delete(self, uid: str) -> None:
-        self._transport.request("DELETE", f"/webhooks/{uid}/")
+        self._transport.request("DELETE", f"/webhooks/{encode_path_segment(uid, 'uid')}/")
 
     def test(self, uid: str) -> dict[str, Any]:
-        data = self._transport.request("POST", f"/webhooks/{uid}/test/")
+        data = self._transport.request("POST", f"/webhooks/{encode_path_segment(uid, 'uid')}/test/")
         return data  # type: ignore[no-any-return]
 
 
@@ -74,7 +75,7 @@ class AsyncWebhooks(BaseAsyncResource):
         return await self._transport.request_page("/webhooks/", Webhook, params=params or None)
 
     async def get(self, uid: str) -> Webhook:
-        data = await self._transport.request("GET", f"/webhooks/{uid}/")
+        data = await self._transport.request("GET", f"/webhooks/{encode_path_segment(uid, 'uid')}/")
         return Webhook.model_validate(data)
 
     async def create(
@@ -108,14 +109,14 @@ class AsyncWebhooks(BaseAsyncResource):
             payload["events"] = events
         if is_active is not None:
             payload["is_active"] = is_active
-        data = await self._transport.request("PATCH", f"/webhooks/{uid}/", json=payload)
+        data = await self._transport.request("PATCH", f"/webhooks/{encode_path_segment(uid, 'uid')}/", json=payload)
         return Webhook.model_validate(data)
 
     async def delete(self, uid: str) -> None:
-        await self._transport.request("DELETE", f"/webhooks/{uid}/")
+        await self._transport.request("DELETE", f"/webhooks/{encode_path_segment(uid, 'uid')}/")
 
     async def test(self, uid: str) -> dict[str, Any]:
-        data = await self._transport.request("POST", f"/webhooks/{uid}/test/")
+        data = await self._transport.request("POST", f"/webhooks/{encode_path_segment(uid, 'uid')}/test/")
         return data  # type: ignore[no-any-return]
 
 
@@ -129,7 +130,7 @@ class WebhookDeliveries(BaseSyncResource):
         return self._transport.request_page("/webhook-deliveries/", WebhookDelivery, params=params or None)
 
     def get(self, uid: str) -> WebhookDelivery:
-        data = self._transport.request("GET", f"/webhook-deliveries/{uid}/")
+        data = self._transport.request("GET", f"/webhook-deliveries/{encode_path_segment(uid, 'uid')}/")
         return WebhookDelivery.model_validate(data)
 
 
@@ -143,5 +144,5 @@ class AsyncWebhookDeliveries(BaseAsyncResource):
         return await self._transport.request_page("/webhook-deliveries/", WebhookDelivery, params=params or None)
 
     async def get(self, uid: str) -> WebhookDelivery:
-        data = await self._transport.request("GET", f"/webhook-deliveries/{uid}/")
+        data = await self._transport.request("GET", f"/webhook-deliveries/{encode_path_segment(uid, 'uid')}/")
         return WebhookDelivery.model_validate(data)

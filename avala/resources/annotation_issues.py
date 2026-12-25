@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.annotation_issue import AnnotationIssue, AnnotationIssueMetrics, AnnotationIssueToolDetail
 
@@ -24,7 +25,7 @@ class AnnotationIssues(BaseSyncResource):
         if project_uid is not None:
             params["project_uid"] = project_uid
         return self._transport.request_list(
-            f"/sequences/{sequence_uid}/annotation-issues/",
+            f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/",
             AnnotationIssue,
             params=params or None,
         )
@@ -80,7 +81,9 @@ class AnnotationIssues(BaseSyncResource):
             payload["query_params"] = query_params
         if object_uid is not None:
             payload["object_uid"] = object_uid
-        data = self._transport.request("POST", f"/sequences/{sequence_uid}/annotation-issues/", json=payload)
+        data = self._transport.request(
+            "POST", f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/", json=payload
+        )
         return AnnotationIssue.model_validate(data)
 
     def update(
@@ -115,12 +118,17 @@ class AnnotationIssues(BaseSyncResource):
         if frames_affected is not None:
             payload["frames_affected"] = frames_affected
         data = self._transport.request(
-            "PATCH", f"/sequences/{sequence_uid}/annotation-issues/{issue_uid}/", json=payload
+            "PATCH",
+            f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/{encode_path_segment(issue_uid, 'issue_uid')}/",
+            json=payload,
         )
         return AnnotationIssue.model_validate(data)
 
     def delete(self, sequence_uid: str, issue_uid: str) -> None:
-        self._transport.request("DELETE", f"/sequences/{sequence_uid}/annotation-issues/{issue_uid}/")
+        self._transport.request(
+            "DELETE",
+            f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/{encode_path_segment(issue_uid, 'issue_uid')}/",
+        )
 
     # ── Dataset-scoped ───────────────────────────────────────
 
@@ -135,7 +143,7 @@ class AnnotationIssues(BaseSyncResource):
         if sequence_uid is not None:
             params["sequence_uid"] = sequence_uid
         return self._transport.request_list(
-            f"/datasets/{owner}/{dataset_slug}/annotation-issues/",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(dataset_slug, 'dataset_slug')}/annotation-issues/",
             AnnotationIssue,
             params=params or None,
         )
@@ -152,7 +160,7 @@ class AnnotationIssues(BaseSyncResource):
             params["sequence_uid"] = sequence_uid
         data = self._transport.request(
             "GET",
-            f"/datasets/{owner}/{dataset_slug}/annotation-issues/metrics/",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(dataset_slug, 'dataset_slug')}/annotation-issues/metrics/",
             params=params or None,
         )
         return AnnotationIssueMetrics.model_validate(data)
@@ -180,7 +188,7 @@ class AsyncAnnotationIssues(BaseAsyncResource):
         if project_uid is not None:
             params["project_uid"] = project_uid
         return await self._transport.request_list(
-            f"/sequences/{sequence_uid}/annotation-issues/",
+            f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/",
             AnnotationIssue,
             params=params or None,
         )
@@ -236,7 +244,9 @@ class AsyncAnnotationIssues(BaseAsyncResource):
             payload["query_params"] = query_params
         if object_uid is not None:
             payload["object_uid"] = object_uid
-        data = await self._transport.request("POST", f"/sequences/{sequence_uid}/annotation-issues/", json=payload)
+        data = await self._transport.request(
+            "POST", f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/", json=payload
+        )
         return AnnotationIssue.model_validate(data)
 
     async def update(
@@ -271,12 +281,17 @@ class AsyncAnnotationIssues(BaseAsyncResource):
         if frames_affected is not None:
             payload["frames_affected"] = frames_affected
         data = await self._transport.request(
-            "PATCH", f"/sequences/{sequence_uid}/annotation-issues/{issue_uid}/", json=payload
+            "PATCH",
+            f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/{encode_path_segment(issue_uid, 'issue_uid')}/",
+            json=payload,
         )
         return AnnotationIssue.model_validate(data)
 
     async def delete(self, sequence_uid: str, issue_uid: str) -> None:
-        await self._transport.request("DELETE", f"/sequences/{sequence_uid}/annotation-issues/{issue_uid}/")
+        await self._transport.request(
+            "DELETE",
+            f"/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/annotation-issues/{encode_path_segment(issue_uid, 'issue_uid')}/",
+        )
 
     # ── Dataset-scoped ───────────────────────────────────────
 
@@ -291,7 +306,7 @@ class AsyncAnnotationIssues(BaseAsyncResource):
         if sequence_uid is not None:
             params["sequence_uid"] = sequence_uid
         return await self._transport.request_list(
-            f"/datasets/{owner}/{dataset_slug}/annotation-issues/",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(dataset_slug, 'dataset_slug')}/annotation-issues/",
             AnnotationIssue,
             params=params or None,
         )
@@ -308,7 +323,7 @@ class AsyncAnnotationIssues(BaseAsyncResource):
             params["sequence_uid"] = sequence_uid
         data = await self._transport.request(
             "GET",
-            f"/datasets/{owner}/{dataset_slug}/annotation-issues/metrics/",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(dataset_slug, 'dataset_slug')}/annotation-issues/metrics/",
             params=params or None,
         )
         return AnnotationIssueMetrics.model_validate(data)

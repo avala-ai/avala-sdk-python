@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterable, Iterator
 from typing import Any
 
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 
 DEFAULT_CHUNK_SIZE = 500
 
 
 def _bulk_edit_path(owner: str, slug: str) -> str:
-    return f"/datasets/{owner}/{slug}/bulk-edition/"
+    return f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/bulk-edition/"
 
 
 def _chunk(edits: Iterable[dict[str, Any]], size: int) -> Iterator[list[dict[str, Any]]]:

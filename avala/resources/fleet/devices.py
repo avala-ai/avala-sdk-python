@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.fleet import Device
 
@@ -49,7 +50,7 @@ class FleetDevices(BaseSyncResource):
         return Device.model_validate(data)
 
     def get(self, device_id: str) -> Device:
-        data = self._transport.request("GET", f"/fleet/devices/{device_id}/")
+        data = self._transport.request("GET", f"/fleet/devices/{encode_path_segment(device_id, 'device_id')}/")
         return Device.model_validate(data)
 
     def update(
@@ -73,11 +74,13 @@ class FleetDevices(BaseSyncResource):
             payload["tags"] = tags
         if metadata is not None:
             payload["metadata"] = metadata
-        data = self._transport.request("PATCH", f"/fleet/devices/{device_id}/", json=payload)
+        data = self._transport.request(
+            "PATCH", f"/fleet/devices/{encode_path_segment(device_id, 'device_id')}/", json=payload
+        )
         return Device.model_validate(data)
 
     def delete(self, device_id: str) -> None:
-        self._transport.request("DELETE", f"/fleet/devices/{device_id}/")
+        self._transport.request("DELETE", f"/fleet/devices/{encode_path_segment(device_id, 'device_id')}/")
 
 
 class AsyncFleetDevices(BaseAsyncResource):
@@ -120,7 +123,7 @@ class AsyncFleetDevices(BaseAsyncResource):
         return Device.model_validate(data)
 
     async def get(self, device_id: str) -> Device:
-        data = await self._transport.request("GET", f"/fleet/devices/{device_id}/")
+        data = await self._transport.request("GET", f"/fleet/devices/{encode_path_segment(device_id, 'device_id')}/")
         return Device.model_validate(data)
 
     async def update(
@@ -144,8 +147,10 @@ class AsyncFleetDevices(BaseAsyncResource):
             payload["tags"] = tags
         if metadata is not None:
             payload["metadata"] = metadata
-        data = await self._transport.request("PATCH", f"/fleet/devices/{device_id}/", json=payload)
+        data = await self._transport.request(
+            "PATCH", f"/fleet/devices/{encode_path_segment(device_id, 'device_id')}/", json=payload
+        )
         return Device.model_validate(data)
 
     async def delete(self, device_id: str) -> None:
-        await self._transport.request("DELETE", f"/fleet/devices/{device_id}/")
+        await self._transport.request("DELETE", f"/fleet/devices/{encode_path_segment(device_id, 'device_id')}/")

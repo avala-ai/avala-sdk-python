@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.fleet import Rule
 
@@ -47,7 +48,7 @@ class FleetRules(BaseSyncResource):
         return Rule.model_validate(data)
 
     def get(self, rule_id: str) -> Rule:
-        data = self._transport.request("GET", f"/fleet/rules/{rule_id}/")
+        data = self._transport.request("GET", f"/fleet/rules/{encode_path_segment(rule_id, 'rule_id')}/")
         return Rule.model_validate(data)
 
     def update(
@@ -74,11 +75,13 @@ class FleetRules(BaseSyncResource):
             payload["actions"] = actions
         if scope is not None:
             payload["scope"] = scope
-        data = self._transport.request("PATCH", f"/fleet/rules/{rule_id}/", json=payload)
+        data = self._transport.request(
+            "PATCH", f"/fleet/rules/{encode_path_segment(rule_id, 'rule_id')}/", json=payload
+        )
         return Rule.model_validate(data)
 
     def delete(self, rule_id: str) -> None:
-        self._transport.request("DELETE", f"/fleet/rules/{rule_id}/")
+        self._transport.request("DELETE", f"/fleet/rules/{encode_path_segment(rule_id, 'rule_id')}/")
 
 
 class AsyncFleetRules(BaseAsyncResource):
@@ -119,7 +122,7 @@ class AsyncFleetRules(BaseAsyncResource):
         return Rule.model_validate(data)
 
     async def get(self, rule_id: str) -> Rule:
-        data = await self._transport.request("GET", f"/fleet/rules/{rule_id}/")
+        data = await self._transport.request("GET", f"/fleet/rules/{encode_path_segment(rule_id, 'rule_id')}/")
         return Rule.model_validate(data)
 
     async def update(
@@ -146,8 +149,10 @@ class AsyncFleetRules(BaseAsyncResource):
             payload["actions"] = actions
         if scope is not None:
             payload["scope"] = scope
-        data = await self._transport.request("PATCH", f"/fleet/rules/{rule_id}/", json=payload)
+        data = await self._transport.request(
+            "PATCH", f"/fleet/rules/{encode_path_segment(rule_id, 'rule_id')}/", json=payload
+        )
         return Rule.model_validate(data)
 
     async def delete(self, rule_id: str) -> None:
-        await self._transport.request("DELETE", f"/fleet/rules/{rule_id}/")
+        await self._transport.request("DELETE", f"/fleet/rules/{encode_path_segment(rule_id, 'rule_id')}/")

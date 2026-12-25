@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from avala._paths import encode_path_segment
 from avala._fleet_uploads import (
     SourceFile,
     SourceInventory,
@@ -80,7 +81,9 @@ class _ManagedUpload:
             receipt,
             workers,
         )
-        self.endpoint = f"/fleet/recordings/{binding.recording_uid}/managed-upload"
+        self.endpoint = (
+            f"/fleet/recordings/{encode_path_segment(binding.recording_uid, 'recording_uid')}/managed-upload"
+        )
         self.identity = {"protocol": PROTOCOL, "session_uid": receipt.value.session_uid}
 
     def authority(self) -> None:

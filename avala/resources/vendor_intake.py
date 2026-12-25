@@ -11,6 +11,7 @@ from uuid import UUID
 
 import httpx
 
+from avala._paths import encode_path_segment
 from avala._vendor_contribution import retry_upload_operation, upload_to_intake
 from avala._vendor_recording import upload_recording
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
@@ -71,7 +72,9 @@ class VendorIntake(BaseSyncResource):
     def get_upload(self, upload_uid: str) -> VendorUpload:
         """The current status of an upload, as the server observes it."""
         uid = UUID(str(upload_uid))
-        data = retry_upload_operation(partial(self._transport.request, "GET", f"/vendor-intakes/uploads/{uid}/"))
+        data = retry_upload_operation(
+            partial(self._transport.request, "GET", f"/vendor-intakes/uploads/{encode_path_segment(uid, 'uid')}/")
+        )
         return VendorUpload.model_validate(data)
 
     def upload_recording(
@@ -108,14 +111,21 @@ class VendorIntake(BaseSyncResource):
     def get_recording(self, recording_uid: str) -> VendorRecording:
         """The current state of a recording, as the server observes it."""
         uid = UUID(str(recording_uid))
-        data = retry_upload_operation(partial(self._transport.request, "GET", f"/vendor-intakes/recordings/{uid}/"))
+        data = retry_upload_operation(
+            partial(self._transport.request, "GET", f"/vendor-intakes/recordings/{encode_path_segment(uid, 'uid')}/")
+        )
         return VendorRecording.model_validate(data)
 
     def finish_recording(self, recording_uid: str) -> VendorRecording:
         """Convert a recording with the files that arrived. Needed only when a registered file will never be sent."""
         uid = UUID(str(recording_uid))
         data = retry_upload_operation(
-            partial(self._transport.request, "POST", f"/vendor-intakes/recordings/{uid}/done/", json={})
+            partial(
+                self._transport.request,
+                "POST",
+                f"/vendor-intakes/recordings/{encode_path_segment(uid, 'uid')}/done/",
+                json={},
+            )
         )
         return VendorRecording.model_validate(data)
 
@@ -160,7 +170,7 @@ class AsyncVendorIntake(BaseAsyncResource):
     async def get_upload(self, upload_uid: str) -> VendorUpload:
         """The current status of an upload, as the server observes it."""
         uid = UUID(str(upload_uid))
-        data = await self._transport.request("GET", f"/vendor-intakes/uploads/{uid}/")
+        data = await self._transport.request("GET", f"/vendor-intakes/uploads/{encode_path_segment(uid, 'uid')}/")
         return VendorUpload.model_validate(data)
 
     async def upload_recording(
@@ -186,11 +196,13 @@ class AsyncVendorIntake(BaseAsyncResource):
     async def get_recording(self, recording_uid: str) -> VendorRecording:
         """The current state of a recording, as the server observes it."""
         uid = UUID(str(recording_uid))
-        data = await self._transport.request("GET", f"/vendor-intakes/recordings/{uid}/")
+        data = await self._transport.request("GET", f"/vendor-intakes/recordings/{encode_path_segment(uid, 'uid')}/")
         return VendorRecording.model_validate(data)
 
     async def finish_recording(self, recording_uid: str) -> VendorRecording:
         """Async form of :meth:`VendorIntake.finish_recording`."""
         uid = UUID(str(recording_uid))
-        data = await self._transport.request("POST", f"/vendor-intakes/recordings/{uid}/done/", json={})
+        data = await self._transport.request(
+            "POST", f"/vendor-intakes/recordings/{encode_path_segment(uid, 'uid')}/done/", json={}
+        )
         return VendorRecording.model_validate(data)

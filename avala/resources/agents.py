@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.agent import Agent, AgentExecution
 
@@ -19,7 +20,7 @@ class Agents(BaseSyncResource):
         return self._transport.request_page("/agents/", Agent, params=params or None)
 
     def get(self, uid: str) -> Agent:
-        data = self._transport.request("GET", f"/agents/{uid}/")
+        data = self._transport.request("GET", f"/agents/{encode_path_segment(uid, 'uid')}/")
         return Agent.model_validate(data)
 
     def create(
@@ -76,11 +77,11 @@ class Agents(BaseSyncResource):
             payload["project"] = project
         if task_types is not None:
             payload["task_types"] = task_types
-        data = self._transport.request("PATCH", f"/agents/{uid}/", json=payload)
+        data = self._transport.request("PATCH", f"/agents/{encode_path_segment(uid, 'uid')}/", json=payload)
         return Agent.model_validate(data)
 
     def delete(self, uid: str) -> None:
-        self._transport.request("DELETE", f"/agents/{uid}/")
+        self._transport.request("DELETE", f"/agents/{encode_path_segment(uid, 'uid')}/")
 
     def list_executions(
         self, uid: str, *, limit: int | None = None, cursor: str | None = None
@@ -90,10 +91,12 @@ class Agents(BaseSyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return self._transport.request_page(f"/agents/{uid}/executions/", AgentExecution, params=params or None)
+        return self._transport.request_page(
+            f"/agents/{encode_path_segment(uid, 'uid')}/executions/", AgentExecution, params=params or None
+        )
 
     def test(self, uid: str) -> dict[str, Any]:
-        data = self._transport.request("POST", f"/agents/{uid}/test/")
+        data = self._transport.request("POST", f"/agents/{encode_path_segment(uid, 'uid')}/test/")
         return data  # type: ignore[no-any-return]
 
 
@@ -107,7 +110,7 @@ class AsyncAgents(BaseAsyncResource):
         return await self._transport.request_page("/agents/", Agent, params=params or None)
 
     async def get(self, uid: str) -> Agent:
-        data = await self._transport.request("GET", f"/agents/{uid}/")
+        data = await self._transport.request("GET", f"/agents/{encode_path_segment(uid, 'uid')}/")
         return Agent.model_validate(data)
 
     async def create(
@@ -164,11 +167,11 @@ class AsyncAgents(BaseAsyncResource):
             payload["project"] = project
         if task_types is not None:
             payload["task_types"] = task_types
-        data = await self._transport.request("PATCH", f"/agents/{uid}/", json=payload)
+        data = await self._transport.request("PATCH", f"/agents/{encode_path_segment(uid, 'uid')}/", json=payload)
         return Agent.model_validate(data)
 
     async def delete(self, uid: str) -> None:
-        await self._transport.request("DELETE", f"/agents/{uid}/")
+        await self._transport.request("DELETE", f"/agents/{encode_path_segment(uid, 'uid')}/")
 
     async def list_executions(
         self, uid: str, *, limit: int | None = None, cursor: str | None = None
@@ -178,8 +181,10 @@ class AsyncAgents(BaseAsyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return await self._transport.request_page(f"/agents/{uid}/executions/", AgentExecution, params=params or None)
+        return await self._transport.request_page(
+            f"/agents/{encode_path_segment(uid, 'uid')}/executions/", AgentExecution, params=params or None
+        )
 
     async def test(self, uid: str) -> dict[str, Any]:
-        data = await self._transport.request("POST", f"/agents/{uid}/test/")
+        data = await self._transport.request("POST", f"/agents/{encode_path_segment(uid, 'uid')}/test/")
         return data  # type: ignore[no-any-return]

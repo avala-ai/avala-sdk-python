@@ -119,6 +119,8 @@ _SENSITIVE_KEY_NAMES: frozenset[str] = frozenset(
         "passwd",
         "pwd",
         "credentials",
+        "credential",
+        "devicetoken",
         "privatekey",
         # Google service-account JSON field; sibling to ``privatekey`` and
         # treated the same way (force-redact the whole value when the key
@@ -132,6 +134,34 @@ _SENSITIVE_KEY_NAMES: frozenset[str] = frozenset(
     }
 )
 
+# Credential words that end a field name, whatever comes before them:
+# ``s3_secret_access_key``, ``deviceToken``, ``webhook_secret``. Matching whole
+# words at the end keeps names that only mention one, such as ``token_count``.
+_SENSITIVE_KEY_SUFFIXES: tuple[tuple[str, ...], ...] = (
+    ("token",),
+    ("jwt",),
+    ("api", "key"),
+    ("auth", "json", "content"),
+    ("auth", "header"),
+    ("authorization", "header"),
+    ("secret",),
+    ("password",),
+    ("passwd",),
+    ("pwd",),
+    ("credentials",),
+    ("credential",),
+    ("authorization",),
+    ("secret", "key"),
+    ("private", "key"),
+    ("private", "key", "id"),
+    ("secret", "access", "key"),
+    ("access", "key"),
+    ("access", "key", "id"),
+)
+# Zero-width, so splitting stays linear in the length of the name.
+_WORD_BOUNDARY = re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])|(?<=[a-z0-9])(?=[A-Z])")
+_NOT_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
+
 
 def _normalise_key(key: Any) -> str:
     """Lowercase + alphanumeric-only key name (matches snake_case,
@@ -141,16 +171,27 @@ def _normalise_key(key: Any) -> str:
     return "".join(ch for ch in key.lower() if ch.isalnum())
 
 
+def _key_words(key: str) -> tuple[str, ...]:
+    """Split a field name in any common spelling into lowercase words."""
+    spaced = _WORD_BOUNDARY.sub(" ", key)
+    return tuple(word for word in _NOT_ALPHANUMERIC.split(spaced.lower()) if word)
+
+
 def _is_sensitive_key(key: Any) -> bool:
-    return _normalise_key(key) in _SENSITIVE_KEY_NAMES
+    if not isinstance(key, str):
+        return False
+    if _normalise_key(key) in _SENSITIVE_KEY_NAMES:
+        return True
+    words = _key_words(key)
+    return any(words[-len(suffix) :] == suffix for suffix in _SENSITIVE_KEY_SUFFIXES)
 
 
 def redact(value: Any) -> Any:
     """Return ``value`` with secret-shaped fragments redacted.
 
     - ``str``: each pattern's matches replaced with ``[redacted]``.
-    - ``dict``: recurse into values. If the key name matches a known
-      sensitive identifier (``aws_secret_access_key``,
+    - ``dict``: recurse into values. If the key name is or ends in a
+      known credential word (``aws_secret_access_key``, ``deviceToken``,
       ``apiKey``, ``Authorization``, ``password``, ...), the entire
       scalar value is force-redacted regardless of content. Containers
       under sensitive keys still recurse so nested structure isn't

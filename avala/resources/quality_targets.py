@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.quality_target import QualityTarget, QualityTargetEvaluation
 
@@ -19,11 +20,16 @@ class QualityTargets(BaseSyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return self._transport.request_page(
-            f"/projects/{project_uid}/quality-targets/", QualityTarget, params=params or None
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/",
+            QualityTarget,
+            params=params or None,
         )
 
     def get(self, project_uid: str, uid: str) -> QualityTarget:
-        data = self._transport.request("GET", f"/projects/{project_uid}/quality-targets/{uid}/")
+        data = self._transport.request(
+            "GET",
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/{encode_path_segment(uid, 'uid')}/",
+        )
         return QualityTarget.model_validate(data)
 
     def create(
@@ -50,7 +56,9 @@ class QualityTargets(BaseSyncResource):
             payload["notify_webhook"] = notify_webhook
         if notify_emails is not None:
             payload["notify_emails"] = notify_emails
-        data = self._transport.request("POST", f"/projects/{project_uid}/quality-targets/", json=payload)
+        data = self._transport.request(
+            "POST", f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/", json=payload
+        )
         return QualityTarget.model_validate(data)
 
     def update(
@@ -84,14 +92,23 @@ class QualityTargets(BaseSyncResource):
             payload["notify_webhook"] = notify_webhook
         if notify_emails is not None:
             payload["notify_emails"] = notify_emails
-        data = self._transport.request("PATCH", f"/projects/{project_uid}/quality-targets/{uid}/", json=payload)
+        data = self._transport.request(
+            "PATCH",
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/{encode_path_segment(uid, 'uid')}/",
+            json=payload,
+        )
         return QualityTarget.model_validate(data)
 
     def delete(self, project_uid: str, uid: str) -> None:
-        self._transport.request("DELETE", f"/projects/{project_uid}/quality-targets/{uid}/")
+        self._transport.request(
+            "DELETE",
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/{encode_path_segment(uid, 'uid')}/",
+        )
 
     def evaluate(self, project_uid: str) -> List[QualityTargetEvaluation]:
-        data = self._transport.request("POST", f"/projects/{project_uid}/quality-targets/evaluate/")
+        data = self._transport.request(
+            "POST", f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/evaluate/"
+        )
         return [QualityTargetEvaluation.model_validate(item) for item in data]
 
 
@@ -105,11 +122,16 @@ class AsyncQualityTargets(BaseAsyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return await self._transport.request_page(
-            f"/projects/{project_uid}/quality-targets/", QualityTarget, params=params or None
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/",
+            QualityTarget,
+            params=params or None,
         )
 
     async def get(self, project_uid: str, uid: str) -> QualityTarget:
-        data = await self._transport.request("GET", f"/projects/{project_uid}/quality-targets/{uid}/")
+        data = await self._transport.request(
+            "GET",
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/{encode_path_segment(uid, 'uid')}/",
+        )
         return QualityTarget.model_validate(data)
 
     async def create(
@@ -136,7 +158,9 @@ class AsyncQualityTargets(BaseAsyncResource):
             payload["notify_webhook"] = notify_webhook
         if notify_emails is not None:
             payload["notify_emails"] = notify_emails
-        data = await self._transport.request("POST", f"/projects/{project_uid}/quality-targets/", json=payload)
+        data = await self._transport.request(
+            "POST", f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/", json=payload
+        )
         return QualityTarget.model_validate(data)
 
     async def update(
@@ -170,12 +194,21 @@ class AsyncQualityTargets(BaseAsyncResource):
             payload["notify_webhook"] = notify_webhook
         if notify_emails is not None:
             payload["notify_emails"] = notify_emails
-        data = await self._transport.request("PATCH", f"/projects/{project_uid}/quality-targets/{uid}/", json=payload)
+        data = await self._transport.request(
+            "PATCH",
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/{encode_path_segment(uid, 'uid')}/",
+            json=payload,
+        )
         return QualityTarget.model_validate(data)
 
     async def delete(self, project_uid: str, uid: str) -> None:
-        await self._transport.request("DELETE", f"/projects/{project_uid}/quality-targets/{uid}/")
+        await self._transport.request(
+            "DELETE",
+            f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/{encode_path_segment(uid, 'uid')}/",
+        )
 
     async def evaluate(self, project_uid: str) -> List[QualityTargetEvaluation]:
-        data = await self._transport.request("POST", f"/projects/{project_uid}/quality-targets/evaluate/")
+        data = await self._transport.request(
+            "POST", f"/projects/{encode_path_segment(project_uid, 'project_uid')}/quality-targets/evaluate/"
+        )
         return [QualityTargetEvaluation.model_validate(item) for item in data]

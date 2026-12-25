@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.slice import Slice, SliceItem
 
@@ -16,10 +17,14 @@ class Slices(BaseSyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return self._transport.request_page(f"/slices/{owner}/list/", Slice, params=params or None)
+        return self._transport.request_page(
+            f"/slices/{encode_path_segment(owner, 'owner')}/list/", Slice, params=params or None
+        )
 
     def get(self, owner: str, slug: str) -> Slice:
-        data = self._transport.request("GET", f"/slices/{owner}/{slug}/")
+        data = self._transport.request(
+            "GET", f"/slices/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/"
+        )
         return Slice.model_validate(data)
 
     def create(
@@ -51,10 +56,17 @@ class Slices(BaseSyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return self._transport.request_page(f"/slices/{owner}/{slug}/items/list/", SliceItem, params=params or None)
+        return self._transport.request_page(
+            f"/slices/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/list/",
+            SliceItem,
+            params=params or None,
+        )
 
     def get_item(self, owner: str, slug: str, item_uid: str) -> SliceItem:
-        data = self._transport.request("GET", f"/slices/{owner}/{slug}/items/{item_uid}/")
+        data = self._transport.request(
+            "GET",
+            f"/slices/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/{encode_path_segment(item_uid, 'item_uid')}/",
+        )
         return SliceItem.model_validate(data)
 
 
@@ -65,10 +77,14 @@ class AsyncSlices(BaseAsyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return await self._transport.request_page(f"/slices/{owner}/list/", Slice, params=params or None)
+        return await self._transport.request_page(
+            f"/slices/{encode_path_segment(owner, 'owner')}/list/", Slice, params=params or None
+        )
 
     async def get(self, owner: str, slug: str) -> Slice:
-        data = await self._transport.request("GET", f"/slices/{owner}/{slug}/")
+        data = await self._transport.request(
+            "GET", f"/slices/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/"
+        )
         return Slice.model_validate(data)
 
     async def create(
@@ -101,9 +117,14 @@ class AsyncSlices(BaseAsyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return await self._transport.request_page(
-            f"/slices/{owner}/{slug}/items/list/", SliceItem, params=params or None
+            f"/slices/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/list/",
+            SliceItem,
+            params=params or None,
         )
 
     async def get_item(self, owner: str, slug: str, item_uid: str) -> SliceItem:
-        data = await self._transport.request("GET", f"/slices/{owner}/{slug}/items/{item_uid}/")
+        data = await self._transport.request(
+            "GET",
+            f"/slices/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/{encode_path_segment(item_uid, 'item_uid')}/",
+        )
         return SliceItem.model_validate(data)

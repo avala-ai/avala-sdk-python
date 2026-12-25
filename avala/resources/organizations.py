@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.organization import Invitation, Organization, OrganizationMember, Team, TeamMember
 
@@ -53,7 +54,7 @@ class Organizations(BaseSyncResource):
         return self._transport.request_page("/organizations/", Organization, params=params or None)
 
     def get(self, slug: str) -> Organization:
-        data = self._transport.request("GET", f"/organizations/{slug}/")
+        data = self._transport.request("GET", f"/organizations/{encode_path_segment(slug, 'slug')}/")
         return Organization.model_validate(data)
 
     def slug_for_uid(self, organization_uid: str) -> str | None:
@@ -161,11 +162,11 @@ class Organizations(BaseSyncResource):
             payload["phone"] = phone
         if visibility is not None:
             payload["visibility"] = visibility
-        data = self._transport.request("PATCH", f"/organizations/{slug}/", json=payload)
+        data = self._transport.request("PATCH", f"/organizations/{encode_path_segment(slug, 'slug')}/", json=payload)
         return Organization.model_validate(data)
 
     def delete(self, slug: str) -> None:
-        self._transport.request("DELETE", f"/organizations/{slug}/")
+        self._transport.request("DELETE", f"/organizations/{encode_path_segment(slug, 'slug')}/")
 
     def industry_choices(self) -> Dict[str, Any]:
         data = self._transport.request("GET", "/organizations/industry-choices/")
@@ -192,21 +193,30 @@ class Organizations(BaseSyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return self._transport.request_page(
-            f"/organizations/{slug}/members/", OrganizationMember, params=params or None
+            f"/organizations/{encode_path_segment(slug, 'slug')}/members/", OrganizationMember, params=params or None
         )
 
     def remove_member(self, slug: str, user_uid: str) -> None:
-        self._transport.request("DELETE", f"/organizations/{slug}/members/{user_uid}/")
+        self._transport.request(
+            "DELETE",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/",
+        )
 
     def update_member_role(self, slug: str, user_uid: str, *, role: str) -> None:
-        self._transport.request("PATCH", f"/organizations/{slug}/members/{user_uid}/role/", json={"role": role})
+        self._transport.request(
+            "PATCH",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/role/",
+            json={"role": role},
+        )
 
     def leave(self, slug: str) -> None:
-        self._transport.request("POST", f"/organizations/{slug}/leave/")
+        self._transport.request("POST", f"/organizations/{encode_path_segment(slug, 'slug')}/leave/")
 
     def transfer_ownership(self, slug: str, *, new_owner_uid: str) -> None:
         self._transport.request(
-            "POST", f"/organizations/{slug}/transfer-ownership/", json={"new_owner_uid": new_owner_uid}
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/transfer-ownership/",
+            json={"new_owner_uid": new_owner_uid},
         )
 
     # ── Invitations ──────────────────────────────────────────
@@ -219,20 +229,30 @@ class Organizations(BaseSyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return self._transport.request_page(f"/organizations/{slug}/invitations/", Invitation, params=params or None)
+        return self._transport.request_page(
+            f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/", Invitation, params=params or None
+        )
 
     def create_invitation(self, slug: str, *, email: str, role: str | None = None) -> Invitation:
         payload: dict[str, Any] = {"email": email}
         if role is not None:
             payload["role"] = role
-        data = self._transport.request("POST", f"/organizations/{slug}/invitations/", json=payload)
+        data = self._transport.request(
+            "POST", f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/", json=payload
+        )
         return Invitation.model_validate(data)
 
     def resend_invitation(self, slug: str, invitation_uid: str) -> None:
-        self._transport.request("POST", f"/organizations/{slug}/invitations/{invitation_uid}/resend/")
+        self._transport.request(
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/{encode_path_segment(invitation_uid, 'invitation_uid')}/resend/",
+        )
 
     def cancel_invitation(self, slug: str, invitation_uid: str) -> None:
-        self._transport.request("POST", f"/organizations/{slug}/invitations/{invitation_uid}/cancel/")
+        self._transport.request(
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/{encode_path_segment(invitation_uid, 'invitation_uid')}/cancel/",
+        )
 
     # ── Teams ────────────────────────────────────────────────
 
@@ -242,7 +262,9 @@ class Organizations(BaseSyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return self._transport.request_page(f"/organizations/{slug}/teams/", Team, params=params or None)
+        return self._transport.request_page(
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/", Team, params=params or None
+        )
 
     def create_team(self, slug: str, *, name: str, description: str | None = None, color: str | None = None) -> Team:
         payload: dict[str, Any] = {"name": name}
@@ -250,11 +272,16 @@ class Organizations(BaseSyncResource):
             payload["description"] = description
         if color is not None:
             payload["color"] = color
-        data = self._transport.request("POST", f"/organizations/{slug}/teams/", json=payload)
+        data = self._transport.request(
+            "POST", f"/organizations/{encode_path_segment(slug, 'slug')}/teams/", json=payload
+        )
         return Team.model_validate(data)
 
     def get_team(self, slug: str, team_slug: str) -> Team:
-        data = self._transport.request("GET", f"/organizations/{slug}/teams/{team_slug}/")
+        data = self._transport.request(
+            "GET",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/",
+        )
         return Team.model_validate(data)
 
     def update_team(
@@ -273,11 +300,18 @@ class Organizations(BaseSyncResource):
             payload["description"] = description
         if color is not None:
             payload["color"] = color
-        data = self._transport.request("PATCH", f"/organizations/{slug}/teams/{team_slug}/", json=payload)
+        data = self._transport.request(
+            "PATCH",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/",
+            json=payload,
+        )
         return Team.model_validate(data)
 
     def delete_team(self, slug: str, team_slug: str) -> None:
-        self._transport.request("DELETE", f"/organizations/{slug}/teams/{team_slug}/")
+        self._transport.request(
+            "DELETE",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/",
+        )
 
     # ── Team Members ─────────────────────────────────────────
 
@@ -290,22 +324,33 @@ class Organizations(BaseSyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return self._transport.request_page(
-            f"/organizations/{slug}/teams/{team_slug}/members/", TeamMember, params=params or None
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/",
+            TeamMember,
+            params=params or None,
         )
 
     def add_team_member(self, slug: str, team_slug: str, *, user_uid: str, role: str | None = None) -> TeamMember:
         payload: dict[str, Any] = {"user_uid": user_uid}
         if role is not None:
             payload["role"] = role
-        data = self._transport.request("POST", f"/organizations/{slug}/teams/{team_slug}/members/", json=payload)
+        data = self._transport.request(
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/",
+            json=payload,
+        )
         return TeamMember.model_validate(data)
 
     def remove_team_member(self, slug: str, team_slug: str, user_uid: str) -> None:
-        self._transport.request("DELETE", f"/organizations/{slug}/teams/{team_slug}/members/{user_uid}/")
+        self._transport.request(
+            "DELETE",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/",
+        )
 
     def update_team_member_role(self, slug: str, team_slug: str, user_uid: str, *, role: str) -> None:
         self._transport.request(
-            "PATCH", f"/organizations/{slug}/teams/{team_slug}/members/{user_uid}/role/", json={"role": role}
+            "PATCH",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/role/",
+            json={"role": role},
         )
 
 
@@ -321,7 +366,7 @@ class AsyncOrganizations(BaseAsyncResource):
         return await self._transport.request_page("/organizations/", Organization, params=params or None)
 
     async def get(self, slug: str) -> Organization:
-        data = await self._transport.request("GET", f"/organizations/{slug}/")
+        data = await self._transport.request("GET", f"/organizations/{encode_path_segment(slug, 'slug')}/")
         return Organization.model_validate(data)
 
     async def create(
@@ -387,11 +432,13 @@ class AsyncOrganizations(BaseAsyncResource):
             payload["phone"] = phone
         if visibility is not None:
             payload["visibility"] = visibility
-        data = await self._transport.request("PATCH", f"/organizations/{slug}/", json=payload)
+        data = await self._transport.request(
+            "PATCH", f"/organizations/{encode_path_segment(slug, 'slug')}/", json=payload
+        )
         return Organization.model_validate(data)
 
     async def delete(self, slug: str) -> None:
-        await self._transport.request("DELETE", f"/organizations/{slug}/")
+        await self._transport.request("DELETE", f"/organizations/{encode_path_segment(slug, 'slug')}/")
 
     async def industry_choices(self) -> Dict[str, Any]:
         data = await self._transport.request("GET", "/organizations/industry-choices/")
@@ -418,21 +465,30 @@ class AsyncOrganizations(BaseAsyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return await self._transport.request_page(
-            f"/organizations/{slug}/members/", OrganizationMember, params=params or None
+            f"/organizations/{encode_path_segment(slug, 'slug')}/members/", OrganizationMember, params=params or None
         )
 
     async def remove_member(self, slug: str, user_uid: str) -> None:
-        await self._transport.request("DELETE", f"/organizations/{slug}/members/{user_uid}/")
+        await self._transport.request(
+            "DELETE",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/",
+        )
 
     async def update_member_role(self, slug: str, user_uid: str, *, role: str) -> None:
-        await self._transport.request("PATCH", f"/organizations/{slug}/members/{user_uid}/role/", json={"role": role})
+        await self._transport.request(
+            "PATCH",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/role/",
+            json={"role": role},
+        )
 
     async def leave(self, slug: str) -> None:
-        await self._transport.request("POST", f"/organizations/{slug}/leave/")
+        await self._transport.request("POST", f"/organizations/{encode_path_segment(slug, 'slug')}/leave/")
 
     async def transfer_ownership(self, slug: str, *, new_owner_uid: str) -> None:
         await self._transport.request(
-            "POST", f"/organizations/{slug}/transfer-ownership/", json={"new_owner_uid": new_owner_uid}
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/transfer-ownership/",
+            json={"new_owner_uid": new_owner_uid},
         )
 
     # ── Invitations ──────────────────────────────────────────
@@ -446,21 +502,29 @@ class AsyncOrganizations(BaseAsyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return await self._transport.request_page(
-            f"/organizations/{slug}/invitations/", Invitation, params=params or None
+            f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/", Invitation, params=params or None
         )
 
     async def create_invitation(self, slug: str, *, email: str, role: str | None = None) -> Invitation:
         payload: dict[str, Any] = {"email": email}
         if role is not None:
             payload["role"] = role
-        data = await self._transport.request("POST", f"/organizations/{slug}/invitations/", json=payload)
+        data = await self._transport.request(
+            "POST", f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/", json=payload
+        )
         return Invitation.model_validate(data)
 
     async def resend_invitation(self, slug: str, invitation_uid: str) -> None:
-        await self._transport.request("POST", f"/organizations/{slug}/invitations/{invitation_uid}/resend/")
+        await self._transport.request(
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/{encode_path_segment(invitation_uid, 'invitation_uid')}/resend/",
+        )
 
     async def cancel_invitation(self, slug: str, invitation_uid: str) -> None:
-        await self._transport.request("POST", f"/organizations/{slug}/invitations/{invitation_uid}/cancel/")
+        await self._transport.request(
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/invitations/{encode_path_segment(invitation_uid, 'invitation_uid')}/cancel/",
+        )
 
     # ── Teams ────────────────────────────────────────────────
 
@@ -470,7 +534,9 @@ class AsyncOrganizations(BaseAsyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return await self._transport.request_page(f"/organizations/{slug}/teams/", Team, params=params or None)
+        return await self._transport.request_page(
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/", Team, params=params or None
+        )
 
     async def create_team(
         self, slug: str, *, name: str, description: str | None = None, color: str | None = None
@@ -480,11 +546,16 @@ class AsyncOrganizations(BaseAsyncResource):
             payload["description"] = description
         if color is not None:
             payload["color"] = color
-        data = await self._transport.request("POST", f"/organizations/{slug}/teams/", json=payload)
+        data = await self._transport.request(
+            "POST", f"/organizations/{encode_path_segment(slug, 'slug')}/teams/", json=payload
+        )
         return Team.model_validate(data)
 
     async def get_team(self, slug: str, team_slug: str) -> Team:
-        data = await self._transport.request("GET", f"/organizations/{slug}/teams/{team_slug}/")
+        data = await self._transport.request(
+            "GET",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/",
+        )
         return Team.model_validate(data)
 
     async def update_team(
@@ -503,11 +574,18 @@ class AsyncOrganizations(BaseAsyncResource):
             payload["description"] = description
         if color is not None:
             payload["color"] = color
-        data = await self._transport.request("PATCH", f"/organizations/{slug}/teams/{team_slug}/", json=payload)
+        data = await self._transport.request(
+            "PATCH",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/",
+            json=payload,
+        )
         return Team.model_validate(data)
 
     async def delete_team(self, slug: str, team_slug: str) -> None:
-        await self._transport.request("DELETE", f"/organizations/{slug}/teams/{team_slug}/")
+        await self._transport.request(
+            "DELETE",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/",
+        )
 
     # ── Team Members ─────────────────────────────────────────
 
@@ -520,20 +598,31 @@ class AsyncOrganizations(BaseAsyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return await self._transport.request_page(
-            f"/organizations/{slug}/teams/{team_slug}/members/", TeamMember, params=params or None
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/",
+            TeamMember,
+            params=params or None,
         )
 
     async def add_team_member(self, slug: str, team_slug: str, *, user_uid: str, role: str | None = None) -> TeamMember:
         payload: dict[str, Any] = {"user_uid": user_uid}
         if role is not None:
             payload["role"] = role
-        data = await self._transport.request("POST", f"/organizations/{slug}/teams/{team_slug}/members/", json=payload)
+        data = await self._transport.request(
+            "POST",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/",
+            json=payload,
+        )
         return TeamMember.model_validate(data)
 
     async def remove_team_member(self, slug: str, team_slug: str, user_uid: str) -> None:
-        await self._transport.request("DELETE", f"/organizations/{slug}/teams/{team_slug}/members/{user_uid}/")
+        await self._transport.request(
+            "DELETE",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/",
+        )
 
     async def update_team_member_role(self, slug: str, team_slug: str, user_uid: str, *, role: str) -> None:
         await self._transport.request(
-            "PATCH", f"/organizations/{slug}/teams/{team_slug}/members/{user_uid}/role/", json={"role": role}
+            "PATCH",
+            f"/organizations/{encode_path_segment(slug, 'slug')}/teams/{encode_path_segment(team_slug, 'team_slug')}/members/{encode_path_segment(user_uid, 'user_uid')}/role/",
+            json={"role": role},
         )

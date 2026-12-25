@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any, Dict, List, Tuple
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala._uploads import (
     INVALID_STAMP,
     MAX_RETRIES,
@@ -266,11 +267,13 @@ class Datasets(BaseSyncResource):
         return self._transport.request_page("/datasets/", Dataset, params=params or None)
 
     def get(self, uid: str) -> Dataset:
-        data = self._transport.request("GET", f"/datasets/{uid}/")
+        data = self._transport.request("GET", f"/datasets/{encode_path_segment(uid, 'uid')}/")
         return Dataset.model_validate(data)
 
     def get_by_slug(self, owner: str, slug: str) -> Dataset:
-        data = self._transport.request("GET", f"/datasets/{owner}/{slug}/")
+        data = self._transport.request(
+            "GET", f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/"
+        )
         return Dataset.model_validate(data)
 
     def transfer(
@@ -296,7 +299,11 @@ class Datasets(BaseSyncResource):
         canonical ``/@<owner>/datasets/<slug>`` URL now uses.
         """
         payload = _transfer_payload(organization_uid=organization_uid, owner_username=owner_username)
-        data = self._transport.request("POST", f"/datasets/{owner}/{slug}/transfer/", json=payload)
+        data = self._transport.request(
+            "POST",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/transfer/",
+            json=payload,
+        )
         return Dataset.model_validate(data)
 
     def create(
@@ -389,7 +396,7 @@ class Datasets(BaseSyncResource):
         if on_capture_dataset and intake.get("capture_dataset_path"):
             on_capture_dataset(str(intake["capture_dataset_path"]))
         dataset_path = str(intake["dataset_path"])
-        endpoint = f"/vendor-intakes/{destination}"
+        endpoint = f"/vendor-intakes/{encode_path_segment(destination, 'destination')}"
         run_uid = str(uuid4())
         runs: set[str] = set()
         for path, relative in files:
@@ -402,7 +409,14 @@ class Datasets(BaseSyncResource):
             elif on_received:
                 on_received(relative, already_received)
         for run in runs:
-            retry_upload_operation(partial(self._transport.request, "POST", f"{endpoint}/runs/{run}/close/", json={}))
+            retry_upload_operation(
+                partial(
+                    self._transport.request,
+                    "POST",
+                    f"{endpoint}/runs/{encode_path_segment(run, 'run')}/close/",
+                    json={},
+                )
+            )
         return dataset_path
 
     def prepare_manual_upload_batch(
@@ -1447,10 +1461,17 @@ class Datasets(BaseSyncResource):
             params["limit"] = limit
         if cursor is not None:
             params["cursor"] = cursor
-        return self._transport.request_page(f"/datasets/{owner}/{slug}/items/", DatasetItem, params=params or None)
+        return self._transport.request_page(
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/",
+            DatasetItem,
+            params=params or None,
+        )
 
     def get_item(self, owner: str, slug: str, item_uid: str) -> DatasetItem:
-        data = self._transport.request("GET", f"/datasets/{owner}/{slug}/items/{item_uid}/")
+        data = self._transport.request(
+            "GET",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/{encode_path_segment(item_uid, 'item_uid')}/",
+        )
         return DatasetItem.model_validate(data)
 
     def list_sequences(
@@ -1467,13 +1488,16 @@ class Datasets(BaseSyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return self._transport.request_page(
-            f"/datasets/{owner}/{slug}/sequences/",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/sequences/",
             DatasetSequence,
             params=params or None,
         )
 
     def get_sequence(self, owner: str, slug: str, sequence_uid: str) -> DatasetSequence:
-        data = self._transport.request("GET", f"/datasets/{owner}/{slug}/sequences/{sequence_uid}/")
+        data = self._transport.request(
+            "GET",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/",
+        )
         return DatasetSequence.model_validate(data)
 
     def get_frame(self, owner: str, slug: str, sequence_uid: str, frame_idx: int) -> DatasetFrame:
@@ -1498,7 +1522,9 @@ class Datasets(BaseSyncResource):
         post-ingest validation (frame counts, indexing status, per-sequence
         calibration presence, S3 prefix, any issues detected).
         """
-        data = self._transport.request("GET", f"/datasets/{owner}/{slug}/health/")
+        data = self._transport.request(
+            "GET", f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/health/"
+        )
         return DatasetHealth.model_validate(data)
 
     def wait(
@@ -1576,11 +1602,13 @@ class AsyncDatasets(BaseAsyncResource):
         return await self._transport.request_page("/datasets/", Dataset, params=params or None)
 
     async def get(self, uid: str) -> Dataset:
-        data = await self._transport.request("GET", f"/datasets/{uid}/")
+        data = await self._transport.request("GET", f"/datasets/{encode_path_segment(uid, 'uid')}/")
         return Dataset.model_validate(data)
 
     async def get_by_slug(self, owner: str, slug: str) -> Dataset:
-        data = await self._transport.request("GET", f"/datasets/{owner}/{slug}/")
+        data = await self._transport.request(
+            "GET", f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/"
+        )
         return Dataset.model_validate(data)
 
     async def transfer(
@@ -1606,7 +1634,11 @@ class AsyncDatasets(BaseAsyncResource):
         canonical ``/@<owner>/datasets/<slug>`` URL now uses.
         """
         payload = _transfer_payload(organization_uid=organization_uid, owner_username=owner_username)
-        data = await self._transport.request("POST", f"/datasets/{owner}/{slug}/transfer/", json=payload)
+        data = await self._transport.request(
+            "POST",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/transfer/",
+            json=payload,
+        )
         return Dataset.model_validate(data)
 
     async def create(
@@ -1748,11 +1780,16 @@ class AsyncDatasets(BaseAsyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return await self._transport.request_page(
-            f"/datasets/{owner}/{slug}/items/", DatasetItem, params=params or None
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/",
+            DatasetItem,
+            params=params or None,
         )
 
     async def get_item(self, owner: str, slug: str, item_uid: str) -> DatasetItem:
-        data = await self._transport.request("GET", f"/datasets/{owner}/{slug}/items/{item_uid}/")
+        data = await self._transport.request(
+            "GET",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/items/{encode_path_segment(item_uid, 'item_uid')}/",
+        )
         return DatasetItem.model_validate(data)
 
     async def list_sequences(
@@ -1769,13 +1806,16 @@ class AsyncDatasets(BaseAsyncResource):
         if cursor is not None:
             params["cursor"] = cursor
         return await self._transport.request_page(
-            f"/datasets/{owner}/{slug}/sequences/",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/sequences/",
             DatasetSequence,
             params=params or None,
         )
 
     async def get_sequence(self, owner: str, slug: str, sequence_uid: str) -> DatasetSequence:
-        data = await self._transport.request("GET", f"/datasets/{owner}/{slug}/sequences/{sequence_uid}/")
+        data = await self._transport.request(
+            "GET",
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/",
+        )
         return DatasetSequence.model_validate(data)
 
     async def get_frame(self, owner: str, slug: str, sequence_uid: str, frame_idx: int) -> DatasetFrame:
@@ -1790,7 +1830,9 @@ class AsyncDatasets(BaseAsyncResource):
 
     async def get_health(self, owner: str, slug: str) -> DatasetHealth:
         """Return a read-only health snapshot for the dataset (async)."""
-        data = await self._transport.request("GET", f"/datasets/{owner}/{slug}/health/")
+        data = await self._transport.request(
+            "GET", f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/health/"
+        )
         return DatasetHealth.model_validate(data)
 
     async def wait(

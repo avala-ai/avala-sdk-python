@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.export import Export
 
@@ -34,7 +35,7 @@ class Exports(BaseSyncResource):
         return Export.model_validate(data)
 
     def get(self, uid: str) -> Export:
-        data = self._transport.request("GET", f"/exports/{uid}/")
+        data = self._transport.request("GET", f"/exports/{encode_path_segment(uid, 'uid')}/")
         return Export.model_validate(data)
 
     def wait(
@@ -96,7 +97,7 @@ class AsyncExports(BaseAsyncResource):
         return Export.model_validate(data)
 
     async def get(self, uid: str) -> Export:
-        data = await self._transport.request("GET", f"/exports/{uid}/")
+        data = await self._transport.request("GET", f"/exports/{encode_path_segment(uid, 'uid')}/")
         return Export.model_validate(data)
 
     async def wait(

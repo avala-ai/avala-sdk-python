@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.storage_config import StorageConfig, StorageConfigSetupInfo
 
@@ -77,7 +78,7 @@ class StorageConfigs(BaseSyncResource):
         return StorageConfigSetupInfo.model_validate(data)
 
     def test(self, uid: str) -> dict[str, Any]:
-        data = self._transport.request("POST", f"/storage-configs/{uid}/test/")
+        data = self._transport.request("POST", f"/storage-configs/{encode_path_segment(uid, 'uid')}/test/")
         return data  # type: ignore[no-any-return]
 
     def get(self, uid: str, *, organization: str | None = None) -> StorageConfig:
@@ -91,11 +92,11 @@ class StorageConfigs(BaseSyncResource):
         slug, so a mismatch 404s instead of silently crossing tenants.
         """
         params = {"organization": organization} if organization else None
-        data = self._transport.request("GET", f"/storage-configs/{uid}/", params=params)
+        data = self._transport.request("GET", f"/storage-configs/{encode_path_segment(uid, 'uid')}/", params=params)
         return StorageConfig.model_validate(data)
 
     def delete(self, uid: str) -> None:
-        self._transport.request("DELETE", f"/storage-configs/{uid}/")
+        self._transport.request("DELETE", f"/storage-configs/{encode_path_segment(uid, 'uid')}/")
 
 
 class AsyncStorageConfigs(BaseAsyncResource):
@@ -166,7 +167,7 @@ class AsyncStorageConfigs(BaseAsyncResource):
         return StorageConfigSetupInfo.model_validate(data)
 
     async def test(self, uid: str) -> dict[str, Any]:
-        data = await self._transport.request("POST", f"/storage-configs/{uid}/test/")
+        data = await self._transport.request("POST", f"/storage-configs/{encode_path_segment(uid, 'uid')}/test/")
         return data  # type: ignore[no-any-return]
 
     async def get(self, uid: str, *, organization: str | None = None) -> StorageConfig:
@@ -179,8 +180,10 @@ class AsyncStorageConfigs(BaseAsyncResource):
         client rather than merely less ergonomic.
         """
         params = {"organization": organization} if organization else None
-        data = await self._transport.request("GET", f"/storage-configs/{uid}/", params=params)
+        data = await self._transport.request(
+            "GET", f"/storage-configs/{encode_path_segment(uid, 'uid')}/", params=params
+        )
         return StorageConfig.model_validate(data)
 
     async def delete(self, uid: str) -> None:
-        await self._transport.request("DELETE", f"/storage-configs/{uid}/")
+        await self._transport.request("DELETE", f"/storage-configs/{encode_path_segment(uid, 'uid')}/")

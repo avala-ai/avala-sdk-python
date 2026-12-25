@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from avala._fleet_uploads import SourceInventory, _failure, collect_source
+from avala._paths import encode_path_segment
 from avala._uploads import STATE_DIR, validate_presigned_url
 from avala.errors import UploadStateError
 from avala.resources._base import BaseSyncResource
@@ -132,7 +133,11 @@ class FleetUploadManager(BaseSyncResource):
         payload: dict[str, Any] = {"files": files}
         if storage_config_uid:
             payload["storage_config_uid"] = storage_config_uid
-        data = self._transport.request("POST", f"/fleet/recordings/{recording_uid}/upload/init/", json=payload)
+        data = self._transport.request(
+            "POST",
+            f"/fleet/recordings/{encode_path_segment(recording_uid, 'recording_uid')}/upload/init/",
+            json=payload,
+        )
         return UploadSession.model_validate(data, strict=True)
 
     def get_upload_urls(
@@ -140,22 +145,36 @@ class FleetUploadManager(BaseSyncResource):
     ) -> UploadUrlsResponse:
         """Get presigned PUT URLs for a batch of files."""
         payload = {"session_uid": session_uid, "file_paths": file_paths, "ttl_seconds": ttl_seconds}
-        data = self._transport.request("POST", f"/fleet/recordings/{recording_uid}/upload/urls/", json=payload)
+        data = self._transport.request(
+            "POST",
+            f"/fleet/recordings/{encode_path_segment(recording_uid, 'recording_uid')}/upload/urls/",
+            json=payload,
+        )
         return UploadUrlsResponse.model_validate(data, strict=True)
 
     def confirm_upload(self, recording_uid: str, session_uid: str, files: list[dict[str, Any]]) -> dict[str, Any]:
         """Confirm files have been uploaded."""
         payload = {"session_uid": session_uid, "files": files}
-        data = self._transport.request("POST", f"/fleet/recordings/{recording_uid}/upload/confirm/", json=payload)
+        data = self._transport.request(
+            "POST",
+            f"/fleet/recordings/{encode_path_segment(recording_uid, 'recording_uid')}/upload/confirm/",
+            json=payload,
+        )
         return data  # type: ignore[no-any-return]
 
     def finalize_upload(self, recording_uid: str, session_uid: str) -> dict[str, Any]:
         """Finalize the upload session, triggering server-side processing."""
         payload = {"session_uid": session_uid}
-        data = self._transport.request("POST", f"/fleet/recordings/{recording_uid}/upload/finalize/", json=payload)
+        data = self._transport.request(
+            "POST",
+            f"/fleet/recordings/{encode_path_segment(recording_uid, 'recording_uid')}/upload/finalize/",
+            json=payload,
+        )
         return data  # type: ignore[no-any-return]
 
     def get_upload_status(self, recording_uid: str) -> UploadStatusResponse:
         """Get current upload progress."""
-        data = self._transport.request("GET", f"/fleet/recordings/{recording_uid}/upload/status/")
+        data = self._transport.request(
+            "GET", f"/fleet/recordings/{encode_path_segment(recording_uid, 'recording_uid')}/upload/status/"
+        )
         return UploadStatusResponse.model_validate(data, strict=True)

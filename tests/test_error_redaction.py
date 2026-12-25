@@ -12,7 +12,12 @@ The fix applies a small set of regex redactions to ``message`` and
 
 from __future__ import annotations
 
+import pytest
+
 from avala._redaction import redact
+
+
+pytestmark = pytest.mark.usefixtures("no_outside_network")
 
 
 class TestRedactStrings:
@@ -411,3 +416,38 @@ class TestCodexFollowUpsPR11449:
         out = redact(body)
         assert isinstance(out, dict)
         assert out["private_key_id"] == "[redacted]"
+
+
+def _field_names() -> dict[str, list[str]]:
+    """Read the field name list that every Avala SDK checks its redaction against."""
+    from pathlib import Path
+
+    sections: dict[str, list[str]] = {}
+    names: list[str] = []
+    for line in (Path(__file__).parent / "fixtures" / "redaction_field_names.txt").read_text().splitlines():
+        if line.startswith("# "):
+            names = sections.setdefault(line[2:], [])
+        elif line:
+            names.append(line)
+    return sections
+
+
+class TestFieldNames:
+    """Contract: a field whose name ends in a credential word is redacted,
+    whatever prefix or spelling it has; a name that only mentions one is kept."""
+
+    def test_credential_fields_are_redacted(self):
+        names = _field_names()["must be redacted"]
+        assert len(names) > 40
+        out = redact({name: "synthetic" for name in names})
+        assert [name for name, value in out.items() if value != "[redacted]"] == []
+
+    def test_other_fields_are_kept(self):
+        names = _field_names()["must be kept"]
+        assert len(names) > 15
+        out = redact({name: "synthetic" for name in names})
+        assert [name for name, value in out.items() if value != "synthetic"] == []
+
+    def test_nested_and_listed_fields_are_redacted(self):
+        body = {"detail": {"config": [{"s3_secret_access_key": "synthetic", "bucket": "b"}]}}
+        assert redact(body) == {"detail": {"config": [{"s3_secret_access_key": "[redacted]", "bucket": "b"}]}}

@@ -14,6 +14,7 @@ from uuid import UUID
 import httpx
 
 from avala._managed_upload import transfer_managed_upload
+from avala._paths import encode_path_segment
 from avala._vendor_contribution import hashed_snapshot, retry_upload_operation
 
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}")
@@ -192,7 +193,7 @@ def upload_recording(
 
     def read_state() -> dict[str, Any]:
         state: dict[str, Any] = retry_upload_operation(
-            lambda: request("GET", f"/vendor-intakes/recordings/{recording_uid}/")
+            lambda: request("GET", f"/vendor-intakes/recordings/{encode_path_segment(recording_uid, 'recording_uid')}/")
         )
         return state
 

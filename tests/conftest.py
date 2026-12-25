@@ -37,3 +37,38 @@ def _no_retry_sleep(monkeypatch):
     from avala.resources import datasets as datasets_mod
 
     monkeypatch.setattr(datasets_mod, "sleep_backoff", lambda *args, **kwargs: None)
+
+
+@pytest.fixture
+def no_outside_network(monkeypatch):
+    """Fail a test that looks up or connects to anything but this machine.
+
+    Request it with ``pytestmark = pytest.mark.usefixtures("no_outside_network")``. Every
+    attempt also fails at teardown, because SDK code may catch and retry a network error.
+    """
+    import socket
+
+    attempts = []
+
+    def guard(original, address_of):
+        def call(*args, **kwargs):
+            host = address_of(args)
+            text = host.decode() if isinstance(host, bytes) else host
+            if text not in (None, "", "localhost", "::1") and not str(text).startswith("127."):
+                attempts.append(text)
+                raise OSError(f"This test may not use the network: {text}")
+            return original(*args, **kwargs)
+
+        return call
+
+    def of_socket(args):
+        address = args[-1]  # an AF_UNIX address is a string and always local
+        return address[0] if isinstance(address, tuple) else None
+
+    for name in ("connect", "connect_ex", "sendto"):
+        monkeypatch.setattr(socket.socket, name, guard(getattr(socket.socket, name), of_socket))
+    for name in ("getaddrinfo", "gethostbyname"):
+        monkeypatch.setattr(socket, name, guard(getattr(socket, name), lambda args: args[0]))
+    monkeypatch.setattr(socket, "create_connection", guard(socket.create_connection, lambda args: args[0][0]))
+    yield
+    assert attempts == []

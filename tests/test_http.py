@@ -7,7 +7,8 @@ import httpx
 import respx
 
 from avala._config import ClientConfig
-from avala._http import SyncHTTPTransport, _extract_cursor, _validate_path
+from avala._http import SyncHTTPTransport, _extract_cursor
+from avala._paths import validate_path as _validate_path
 from avala.errors import (
     AuthenticationError,
     AvalaError,
@@ -18,6 +19,8 @@ from avala.errors import (
     ValidationError,
 )
 from avala.types.dataset import Dataset
+
+pytestmark = pytest.mark.usefixtures("no_outside_network")
 
 BASE_URL = "https://api.avala.ai/api/v1"
 
@@ -281,7 +284,13 @@ class TestPathValidation:
     def test_valid_paths_pass(self):
         _validate_path("/datasets/")
         _validate_path("/datasets/owner/slug/")
-        _validate_path("/datasets/?limit=10")
+        _validate_path("/datasets/owner%20name/100%25/")
+
+    def test_rejects_query_and_fragment(self):
+        with pytest.raises(ValueError, match=r"'\?' or '#'"):
+            _validate_path("/datasets/?limit=10")
+        with pytest.raises(ValueError, match=r"'\?' or '#'"):
+            _validate_path("/datasets/#items")
 
     def test_rejects_literal_traversal(self):
         with pytest.raises(ValueError, match="traversal"):

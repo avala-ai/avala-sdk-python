@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from avala._config import ClientConfig
 from avala._pagination import CursorPage
+from avala._paths import check_request_path
 from avala._redaction import redact
 from avala.errors import (
     AuthenticationError,
@@ -88,7 +89,7 @@ class SyncHTTPTransport:
         }
 
     def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        _validate_path(path)
+        check_request_path(self._client, path)
         response = self._client.request(method, path, **kwargs)
         self._extract_rate_limit_headers(response)
         self._raise_for_status(response)
@@ -99,7 +100,7 @@ class SyncHTTPTransport:
     def request_page(
         self, path: str, model_cls: Type[BaseModel], params: dict[str, Any] | None = None
     ) -> CursorPage[Any]:
-        _validate_path(path)
+        check_request_path(self._client, path)
         response = self._client.get(path, params=params)
         self._extract_rate_limit_headers(response)
         self._raise_for_status(response)
@@ -111,7 +112,7 @@ class SyncHTTPTransport:
 
     def request_list(self, path: str, model_cls: Type[BaseModel], params: dict[str, Any] | None = None) -> list[Any]:
         """Fetch an endpoint that returns a plain JSON array (no pagination wrapper)."""
-        _validate_path(path)
+        check_request_path(self._client, path)
         response = self._client.get(path, params=params)
         self._extract_rate_limit_headers(response)
         self._raise_for_status(response)
@@ -206,38 +207,3 @@ def _extract_cursor(url: str | None) -> str | None:
         if values:
             return values[0]
     return None
-
-
-def _validate_path(path: str) -> None:
-    """Validate a request path before it goes on the wire.
-
-    Defense-in-depth against path-traversal pivots via unescaped resource
-    identifiers. Resource classes interpolate caller-supplied values (UIDs,
-    slugs, owner names) into URL paths, so a malicious value like ``"../admin"``
-    could otherwise reach a different endpoint. We reject the traversal
-    markers here rather than auditing every interpolation site.
-    """
-    if not path.startswith("/"):
-        raise ValueError("Path must start with '/' and be a relative API path.")
-    if path.startswith("//") or "\n" in path or "\r" in path:
-        raise ValueError("Invalid path format.")
-
-    # Strip query string before traversal checks — `?foo=bar` is fine, but
-    # `/a/../b` in the path portion is not.
-    path_only = path.split("?", 1)[0]
-    lowered = path_only.lower()
-
-    # Scheme-relative or absolute URLs must never appear after the leading "/".
-    if "://" in lowered:
-        raise ValueError("Path must not contain a URL scheme.")
-
-    # Literal and URL-encoded path-traversal markers.
-    if "/../" in path_only or path_only.endswith("/..") or "/./" in path_only:
-        raise ValueError("Path must not contain traversal segments.")
-    # %2e%2e%2f / %2E%2E%2F / mixed case all resolve to "../" server-side.
-    if "%2e%2e" in lowered or "%2f%2e%2e" in lowered:
-        raise ValueError("Path must not contain URL-encoded traversal segments.")
-    # Embedded "//" mid-path can be used to pivot to a different resource root
-    # (Django's URL resolver collapses them in some configurations).
-    if "//" in path_only[1:]:
-        raise ValueError("Path must not contain '//' segments.")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.fleet import BatchEventParams, FleetEvent
 
@@ -74,11 +75,11 @@ class FleetEvents(BaseSyncResource):
         return int(data["created"])
 
     def get(self, event_id: str) -> FleetEvent:
-        data = self._transport.request("GET", f"/fleet/events/{event_id}/")
+        data = self._transport.request("GET", f"/fleet/events/{encode_path_segment(event_id, 'event_id')}/")
         return FleetEvent.model_validate(data)
 
     def delete(self, event_id: str) -> None:
-        self._transport.request("DELETE", f"/fleet/events/{event_id}/")
+        self._transport.request("DELETE", f"/fleet/events/{encode_path_segment(event_id, 'event_id')}/")
 
 
 class AsyncFleetEvents(BaseAsyncResource):
@@ -146,8 +147,8 @@ class AsyncFleetEvents(BaseAsyncResource):
         return int(data["created"])
 
     async def get(self, event_id: str) -> FleetEvent:
-        data = await self._transport.request("GET", f"/fleet/events/{event_id}/")
+        data = await self._transport.request("GET", f"/fleet/events/{encode_path_segment(event_id, 'event_id')}/")
         return FleetEvent.model_validate(data)
 
     async def delete(self, event_id: str) -> None:
-        await self._transport.request("DELETE", f"/fleet/events/{event_id}/")
+        await self._transport.request("DELETE", f"/fleet/events/{encode_path_segment(event_id, 'event_id')}/")

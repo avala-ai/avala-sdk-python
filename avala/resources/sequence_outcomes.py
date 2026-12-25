@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 from avala._pagination import CursorPage
+from avala._paths import encode_path_segment
 from avala.resources._base import BaseAsyncResource, BaseSyncResource
 from avala.types.sequence_outcome import SequenceOutcome
 
@@ -12,7 +13,7 @@ FilterValue = Union[str, Sequence[str], None]
 
 
 def _outcome_url(owner: str, slug: str, sequence_uid: str) -> str:
-    return f"/datasets/{owner}/{slug}/sequences/{sequence_uid}/outcome/"
+    return f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/sequences/{encode_path_segment(sequence_uid, 'sequence_uid')}/outcome/"
 
 
 def _join(value: FilterValue) -> Optional[str]:
@@ -190,7 +191,9 @@ class SequenceOutcomes(BaseSyncResource):
             cursor=cursor,
         )
         return self._transport.request_page(
-            f"/datasets/{owner}/{slug}/sequence-outcomes/", SequenceOutcome, params=params
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/sequence-outcomes/",
+            SequenceOutcome,
+            params=params,
         )
 
 
@@ -271,5 +274,7 @@ class AsyncSequenceOutcomes(BaseAsyncResource):
             cursor=cursor,
         )
         return await self._transport.request_page(
-            f"/datasets/{owner}/{slug}/sequence-outcomes/", SequenceOutcome, params=params
+            f"/datasets/{encode_path_segment(owner, 'owner')}/{encode_path_segment(slug, 'slug')}/sequence-outcomes/",
+            SequenceOutcome,
+            params=params,
         )
