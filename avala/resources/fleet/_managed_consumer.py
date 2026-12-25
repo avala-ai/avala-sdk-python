@@ -23,10 +23,9 @@ from avala._fleet_uploads import (
     fleet_checkpoint,
     upload_binding,
 )
-from avala._uploads import is_retryable, retry_delay
+from avala._uploads import _QUIET_HTTP, is_retryable, retry_delay
 from avala.resources.fleet._managed_protocol import ValidatedGrant, validate_grant
 from avala.resources.fleet._managed_receipt import OriginalReceipt, ReceiptStore
-from avala.resources.fleet._upload_guard import _QUIET_HTTP
 from avala.types.fleet_managed_upload import (
     PART_SIZE,
     PROTOCOL,

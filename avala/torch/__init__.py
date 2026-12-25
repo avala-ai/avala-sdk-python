@@ -35,6 +35,7 @@ except ModuleNotFoundError as exc:  # pragma: no cover - exercised via install e
 
 import httpx
 
+from avala._uploads import private_transfer, raise_for_storage
 from avala.types.dataset import DatasetItem
 
 if TYPE_CHECKING:
@@ -79,8 +80,9 @@ def _item_to_sample(
         "metadata": item.metadata,
     }
     if decode_images and item.url and media_client is not None:
-        resp = media_client.get(item.url)
-        resp.raise_for_status()
+        with private_transfer():
+            resp = media_client.get(item.url)
+        raise_for_storage(resp)
         sample["image"] = _decode_image(resp.content)
     return sample
 

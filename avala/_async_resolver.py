@@ -31,6 +31,7 @@ from avala._resolver import (
     _rate_limit_retry_delay,
     join_api_path,
 )
+from avala._uploads import private_transfer
 from avala.errors import (
     DatasetDownloadError,
     DatasetIntegrityError,
@@ -272,17 +273,20 @@ async def download_object_file(content: BinaryIO, grant: DatasetAccessGrant) -> 
             trust_env=False,
         )
         async with client:
-            async with client.stream("GET", download_url) as response:
-                if response.status_code != 200:
-                    failure_reason = "redirect_rejected" if 300 <= response.status_code < 400 else "provider_response"
-                else:
-                    async for chunk in response.aiter_raw():
-                        await _write_download_chunk(content, chunk)
-                        bytes_written += len(chunk)
-                        digest.update(chunk)
-                        if bytes_written > expected_size_bytes:
-                            failure_reason = "size_mismatch"
-                            break
+            with private_transfer():
+                async with client.stream("GET", download_url) as response:
+                    if response.status_code != 200:
+                        failure_reason = (
+                            "redirect_rejected" if 300 <= response.status_code < 400 else "provider_response"
+                        )
+                    else:
+                        async for chunk in response.aiter_raw():
+                            await _write_download_chunk(content, chunk)
+                            bytes_written += len(chunk)
+                            digest.update(chunk)
+                            if bytes_written > expected_size_bytes:
+                                failure_reason = "size_mismatch"
+                                break
     except httpx.HTTPError:
         failure_reason = "transport_error"
     except OSError:

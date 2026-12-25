@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import itertools
 import json
+import logging
 import os
 import random
 import re
@@ -20,11 +21,15 @@ import stat
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, TextIO
-from urllib.parse import urlparse
+from typing import TYPE_CHECKING, Any, TextIO
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from avala.errors import UploadStateError
+
+if TYPE_CHECKING:
+    import httpx
 
 # Crash-recovery state for resumable uploads: one JSON file per upload target.
 # Callers alias this into their own module namespace so tests can redirect it
@@ -49,17 +54,33 @@ PRESIGNED_URL_HOST_SUFFIXES = (
 # attacker-owned `*.execute-api.<region>.amazonaws.com` API Gateway would have
 # passed a suffix check and received the customer's raw file bytes.
 #
-# So require an actual S3 endpoint label immediately before `amazonaws.com`.
-# This admits the real forms — `s3.amazonaws.com`, `s3.<region>.amazonaws.com`,
-# `s3-<region>…`, `s3-accelerate…`, `s3.dualstack.<region>…`, each with or
-# without a `<bucket>.` prefix — and rejects any other service. The `(?:^|\.)`
-# anchor matters: without it `evil-s3.amazonaws.com` would slip through on a
-# substring match.
+# So spell out the S3 endpoint forms, each with or without a `<bucket>.` prefix:
+#
+#   s3.amazonaws.com                         global
+#   s3-external-1.amazonaws.com              legacy us-east-1
+#   s3.<region>.amazonaws.com                regional, also s3-fips.<region>
+#   s3.dualstack.<region>.amazonaws.com      dual-stack, also s3-fips.dualstack
+#   s3-<region>.amazonaws.com                legacy regional
+#   s3-accelerate[.dualstack].amazonaws.com  transfer acceleration
+#
+# Listing them, rather than allowing any labels after `s3`, refuses other AWS
+# services whose names merely contain an `s3` label. Every repeated group below
+# ends in a separator its own characters exclude, so there is one way to match a
+# host and the time stays proportional to its length.
 #
 # This bounds the blast radius to S3 itself; it cannot distinguish our bucket
 # from an attacker's bucket. Only pinning the expected bucket would, and the
 # server does not tell the client which bucket to expect.
-_S3_ENDPOINT_HOST = re.compile(r"(?:^|\.)s3(?:[-.][a-z0-9-]+)*\.amazonaws\.com$")
+AWS_REGION_PATTERN = r"[a-z]{2}(?:-[a-z]+){1,2}-[0-9]{1,2}"
+_S3_ENDPOINT_HOST = re.compile(
+    r"(?:[a-z0-9_-]+\.)*"
+    r"(?:s3(?:-external-1|-accelerate(?:\.dualstack)?)?"
+    rf"|s3(?:-fips)?(?:\.dualstack)?\.{AWS_REGION_PATTERN}"
+    rf"|s3-{AWS_REGION_PATTERN})"
+    r"\.amazonaws\.com\Z"
+)
+# The longest name DNS allows. Checked before any pattern runs.
+_MAX_HOST_LENGTH = 253
 
 # Match account endpoints, including the EU jurisdiction, without trusting
 # arbitrary subdomains of Cloudflare or Avala.
@@ -119,10 +140,10 @@ def validate_presigned_url(url: str) -> None:
         raise ValueError("Upload URL has no host.")
     if parsed.username is not None or parsed.password is not None or parsed.port is not None or parsed.fragment:
         raise ValueError("Upload URL must not contain credentials, a port, or a fragment.")
-    allowed = (
+    allowed = len(host) <= _MAX_HOST_LENGTH and (
         host in _MANAGED_UPLOAD_HOSTS
         or _R2_ENDPOINT_HOST.fullmatch(host) is not None
-        or _S3_ENDPOINT_HOST.search(host) is not None
+        or _S3_ENDPOINT_HOST.match(host) is not None
         or any(host == suffix.lstrip(".") or host.endswith(suffix) for suffix in PRESIGNED_URL_HOST_SUFFIXES)
     )
     if not allowed:
@@ -132,6 +153,123 @@ def validate_presigned_url(url: str) -> None:
             "(*.storage.googleapis.com), Azure Blob (*.blob.core.windows.net), "
             "an R2 account endpoint, or data.avala.ai."
         )
+
+
+_QUIET_HTTP: ContextVar[bool] = ContextVar("avala_private_http", default=False)
+
+
+class _PrivateHTTPLogs(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not _QUIET_HTTP.get()
+
+
+# HTTPX logs signed request URLs; HTTPcore debug records can include headers.
+# The filter applies only while a transfer below is running, in the thread or
+# task running it, and does not change other callers' logger levels.
+for _name in ("httpx", "httpcore.connection", "httpcore.http11", "httpcore.http2", "httpcore.proxy", "httpcore.socks"):
+    logging.getLogger(_name).addFilter(_PrivateHTTPLogs())
+
+
+def without_signature(url: str) -> str:
+    """``url`` without its query, fragment and user info, safe to show in a message."""
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
+
+
+# The characters of an ordinary transport message, such as "[Errno 111] Connection refused".
+# Text with a query, an escape or an address in it does not match.
+_PLAIN_MESSAGE = re.compile(r"(?!.*://)[\w\s\[\]().,:;'\"`/*<>+-]{0,500}\Z", re.DOTALL)
+# Shorter values, such as an expiry in seconds, also occur in ordinary messages.
+_MIN_PRIVATE_VALUE = 8
+
+
+def _is_plain_message(text: str, request: httpx.Request | None) -> bool:
+    """Whether ``text`` can be shown: it repeats nothing from the signed query or headers."""
+    if _PLAIN_MESSAGE.match(text) is None:
+        return False
+    if request is None:
+        return True
+    sent = [*request.url.params.values(), *request.headers.values()]
+    host = request.url.host
+    return not any(value in text for value in sent if len(value) >= _MIN_PRIVATE_VALUE and value != host)
+
+
+def _bare_response(response: httpx.Response, request: httpx.Request) -> httpx.Response:
+    """``response`` without its body or redirect target, which can repeat signed values."""
+    import httpx
+
+    headers = httpx.Headers(response.headers)
+    headers.pop("Location", None)
+    # The body is dropped, so the headers that describe it no longer apply.
+    for name in ("Content-Encoding", "Content-Length", "Transfer-Encoding"):
+        headers.pop(name, None)
+    return httpx.Response(response.status_code, headers=headers, request=request)
+
+
+def _make_private(exc: Exception) -> None:
+    """Remove the signed request from an httpx error, its message and the errors it links to.
+
+    The error is changed in place, so callers still catch the same type. The linked errors
+    come from lower layers and repeat the same text, so the links are dropped.
+    """
+    import httpx
+
+    request: httpx.Request | None = None
+    if isinstance(exc, httpx.HTTPError):
+        with contextlib.suppress(RuntimeError):  # raised when no request is attached
+            request = exc.request
+    text = str(exc)
+    if request is not None and isinstance(exc, httpx.HTTPError):
+        url = without_signature(str(request.url))
+        exc.request = httpx.Request(request.method, url)
+        if isinstance(exc, httpx.HTTPStatusError):
+            exc.response = _bare_response(exc.response, exc.request)
+            exc.args = (f"Storage answered {exc.response.status_code} for {url}",)
+        elif not _is_plain_message(text, request):
+            exc.args = (f"{type(exc).__name__} for {url}",)
+    elif not _is_plain_message(text, None):
+        exc.args = (f"{type(exc).__name__} during a storage transfer",)
+    exc.__cause__ = exc.__context__ = None
+
+
+@contextlib.contextmanager
+def private_transfer() -> Iterator[None]:
+    """Keep a signed URL out of logs and raised errors while it is in use.
+
+    Wrap only the storage request. A thread pool worker must enter this itself,
+    because threads do not inherit the setting. Errors that are not from httpx
+    pass through unchanged.
+    """
+    import httpx
+
+    token = _QUIET_HTTP.set(True)
+    try:
+        yield
+    except (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict) as exc:
+        _make_private(exc)
+        raise
+    finally:
+        _QUIET_HTTP.reset(token)
+
+
+def raise_for_storage(response: httpx.Response) -> None:
+    """``raise_for_status`` for a signed URL.
+
+    Whoever holds the signed query can use it until it expires, so the error
+    names the object without it. The response body and a redirect target can
+    repeat signed values, so they are left out too.
+    """
+    import httpx
+
+    if response.is_success:
+        return
+    url = without_signature(str(response.request.url))
+    request = httpx.Request(response.request.method, url)
+    raise httpx.HTTPStatusError(
+        f"Storage answered {response.status_code} for {url}",
+        request=request,
+        response=_bare_response(response, request),
+    )
 
 
 def is_retryable(exc: BaseException) -> bool:

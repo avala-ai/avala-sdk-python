@@ -24,6 +24,8 @@ from avala._uploads import (
     load_remote_keys,
     migrate_state,
     managed_upload_batch,
+    private_transfer,
+    raise_for_storage,
     remember_user_uid,
     save_completed,
     sleep_backoff,
@@ -1044,7 +1046,7 @@ class Datasets(BaseSyncResource):
                         put_headers = {k: v for k, v in put_headers.items() if k.lower() != "content-length"}
                         # Explicit: httpx streams a file object chunked, and the signed length must be sent.
                         put_headers["Content-Length"] = str(size)
-                        with open(local_path, "rb") as fh:
+                        with open(local_path, "rb") as fh, private_transfer():
                             resp = httpx.put(
                                 info["url"],
                                 headers=put_headers,
@@ -1056,7 +1058,7 @@ class Datasets(BaseSyncResource):
                                     pool=_UPLOAD_TIMEOUTS[3],
                                 ),
                             )
-                            resp.raise_for_status()
+                        raise_for_storage(resp)
                     else:
                         if info.get("method", "POST") != "POST":
                             raise ValueError("Unsupported managed upload method.")
@@ -1074,7 +1076,7 @@ class Datasets(BaseSyncResource):
                             # already known to have failed, and the executor would
                             # wait for it before surfacing the original error.
                             return 0
-                        with open(local_path, "rb") as fh:
+                        with open(local_path, "rb") as fh, private_transfer():
                             resp = httpx.post(
                                 info["url"],
                                 data=fields,
@@ -1094,7 +1096,7 @@ class Datasets(BaseSyncResource):
                                     pool=_UPLOAD_TIMEOUTS[3],
                                 ),
                             )
-                            resp.raise_for_status()
+                        raise_for_storage(resp)
                 except Exception as exc:  # broad on purpose — classified just below
                     last_exc = exc
                     # A transport error or timeout is AMBIGUOUS: the provider may

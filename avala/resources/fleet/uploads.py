@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from avala._fleet_uploads import SourceInventory, _failure, collect_source
 from avala._paths import encode_path_segment
-from avala._uploads import STATE_DIR, validate_presigned_url
+from avala._uploads import _QUIET_HTTP, STATE_DIR, validate_presigned_url
 from avala.errors import UploadStateError
 from avala.resources._base import BaseSyncResource
 from avala.types.fleet_upload import UploadProgress, UploadSession, UploadStatusResponse, UploadUrlsResponse
@@ -44,7 +44,6 @@ class FleetUploadManager(BaseSyncResource):
         the Fleet recording is READY. Retain the receipt and original files.
         """
         from avala.resources.fleet._managed_consumer import run_managed_upload
-        from avala.resources.fleet._upload_guard import _QUIET_HTTP
 
         token = _QUIET_HTTP.set(True)
         message = str(
@@ -84,7 +83,7 @@ class FleetUploadManager(BaseSyncResource):
         raises UploadStateError. A completing result means processing is queued,
         not that the recording is ready. Local receipts are deliberately retained.
         """
-        from avala.resources.fleet._upload_guard import _QUIET_HTTP, run_upload
+        from avala.resources.fleet._upload_guard import run_upload
 
         token = _QUIET_HTTP.set(True)
         try:
@@ -108,7 +107,7 @@ class FleetUploadManager(BaseSyncResource):
         self, recording_uid: str, session_uid: str, source_dir: str | Path, *, storage_config_uid: str | None = None
     ) -> _UploadObserver:
         """Bind a read-only wait to one validated inventory and destination."""
-        from avala.resources.fleet._upload_guard import _QUIET_HTTP, _UploadObserver
+        from avala.resources.fleet._upload_guard import _UploadObserver
 
         token = _QUIET_HTTP.set(True)
         try:

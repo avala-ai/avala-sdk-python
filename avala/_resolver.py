@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from avala._config import DEFAULT_BASE_URL, _normalize_base_url
+from avala._uploads import private_transfer
 from avala.errors import (
     DatasetDownloadError,
     DatasetIntegrityError,
@@ -956,7 +957,7 @@ def download_object_file(content: BinaryIO, grant: DatasetAccessGrant) -> Binary
             follow_redirects=False,
             trust_env=False,
         )
-        with client:
+        with client, private_transfer():
             with client.stream("GET", download_url) as response:
                 if response.status_code != 200:
                     failure_reason = "redirect_rejected" if 300 <= response.status_code < 400 else "provider_response"

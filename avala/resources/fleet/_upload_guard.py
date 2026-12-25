@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlsplit
@@ -24,7 +22,7 @@ from avala._fleet_uploads import (
     fleet_checkpoint,
     upload_binding,
 )
-from avala._uploads import validate_presigned_url
+from avala._uploads import _QUIET_HTTP, AWS_REGION_PATTERN, private_transfer, validate_presigned_url
 from avala.errors import NotFoundError, UploadStateError
 from avala.types.fleet_upload import (
     UploadProgress,
@@ -37,27 +35,13 @@ from avala.types.fleet_upload import (
 if TYPE_CHECKING:
     from avala.resources.fleet.uploads import FleetUploadManager
 
-_QUIET_HTTP: ContextVar[bool] = ContextVar("fleet_private_http", default=False)
 _COUNTS = {"total_files", "total_bytes", "confirmed_files", "confirmed_bytes"}
 _STATUS_FIELDS = _COUNTS | {"session_uid", "status", "pending_paths"}
 _STATES = {"initiated", "uploading", "completing", "completed", "abandoned"}
 _CHUNK_SIZE = 1024 * 1024
-_REGION = r"[a-z]{2}(?:-[a-z0-9]+)+-\d+"
 _PATH_STYLE_HOST = re.compile(
-    rf"(?:s3(?:-external-1)?|s3(?:-fips)?(?:\.dualstack)?\.{_REGION}|s3-{_REGION})\.amazonaws\.com\Z"
+    rf"(?:s3(?:-external-1)?|s3(?:-fips)?(?:\.dualstack)?\.{AWS_REGION_PATTERN}|s3-{AWS_REGION_PATTERN})\.amazonaws\.com\Z"
 )
-
-
-class _PrivateHTTPLogs(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        return not _QUIET_HTTP.get()
-
-
-# HTTPX logs signed request URLs; HTTPcore debug records can include headers.
-# The filter applies only inside this consumer's synchronous transfer context,
-# including worker threads, and does not change other callers' logger levels.
-for _name in ("httpx", "httpcore.connection", "httpcore.http11", "httpcore.http2", "httpcore.proxy", "httpcore.socks"):
-    logging.getLogger(_name).addFilter(_PrivateHTTPLogs())
 
 
 def _assert_source(manager: FleetUploadManager, inventory: SourceInventory) -> None:
@@ -165,9 +149,10 @@ def _put_file(source: Path, file: SourceFile, grant: UploadUrlEntry) -> str:
                     if not any(key.lower() == "content-type" for key in headers):
                         headers["Content-Type"] = "application/octet-stream"
                     headers["Content-Length"] = str(file.size_bytes)
-                    response = httpx.put(
-                        grant.put_url, content=chunks(), headers=headers, timeout=300.0, follow_redirects=False
-                    )
+                    with private_transfer():
+                        response = httpx.put(
+                            grant.put_url, content=chunks(), headers=headers, timeout=300.0, follow_redirects=False
+                        )
                     response.raise_for_status()
                     if not exhausted or consumed != file.size_bytes or digest.hexdigest() != file.sha256:
                         raise _failure("transferred source bytes differ from the retained manifest")

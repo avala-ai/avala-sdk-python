@@ -35,7 +35,7 @@ server has `MANUAL_DATASET_UPLOADS_BUCKET_NAME` configured.
 
 ## Uploading files
 
-Two rules, both learned the hard way (see
+Three rules, the first two learned the hard way (see
 [`reports/plans/dataset-upload-path-2026-08.md`](../../reports/plans/dataset-upload-path-2026-08.md)):
 
 1. **`organization_uid` must be identical on the presign and the create call.** The server
@@ -46,6 +46,10 @@ Two rules, both learned the hard way (see
    transient failures, re-presigns inside the retry (a presigned POST expires), enforces
    the upload-host allow-list, and checkpoints for resume. The CLI calls it too — keep it
    that way rather than reimplementing it per command.
+3. **Send or fetch a signed URL only inside `_uploads.private_transfer()`, and check the
+   response with `_uploads.raise_for_storage()`**, never `response.raise_for_status()`. Do not
+   include signed URLs in errors: put `_uploads.without_signature(url)` in a message. A thread
+   pool worker enters `private_transfer()` itself. Pinned by `tests/test_signed_url_privacy.py`.
 
 `tests/conftest.py` redirects the resume checkpoint dir per-test. Any new test that
 uploads must keep that isolation, or leftover state makes later runs skip files.

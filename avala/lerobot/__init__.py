@@ -71,6 +71,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 
 import httpx
 
+from avala._uploads import private_transfer, raise_for_storage, without_signature
 from avala.converters.lerobot_v3._layout import image_hw
 from avala.converters.lerobot_v3.mcap import DEFAULT_CONTROL_SOURCE_COLUMN
 
@@ -260,12 +261,13 @@ def discover_camera_specs(
             raise ValueError(f"none of the requested cameras {sorted(wanted)} found in {available}")
     specs: List[CameraSpec] = []
     for name, url in cams:
-        resp = media_client.get(url)
-        resp.raise_for_status()
+        with private_transfer():
+            resp = media_client.get(url)
+        raise_for_storage(resp)
         try:
             decoded = _decode_image(resp.content)
         except Exception as exc:
-            raise ValueError(f"failed to decode image for camera {name!r} ({url}): {exc}") from exc
+            raise ValueError(f"failed to decode image for camera {name!r} ({without_signature(url)}): {exc}") from exc
         specs.append((name, int(decoded.shape[0]), int(decoded.shape[1])))
     return specs
 
@@ -375,13 +377,15 @@ def iter_frames(
             )
         sample: Dict[str, Any] = {"task": task}
         for cam, (height, width) in cam_hw.items():
-            resp = media_client.get(by_name[cam])
-            resp.raise_for_status()
+            with private_transfer():
+                resp = media_client.get(by_name[cam])
+            raise_for_storage(resp)
             try:
                 decoded = _decode_image(resp.content)
             except Exception as exc:
                 raise ValueError(
-                    f"failed to decode image for camera {cam!r} on frame {frame_index} ({by_name[cam]}): {exc}"
+                    f"failed to decode image for camera {cam!r} on frame {frame_index} "
+                    f"({without_signature(by_name[cam])}): {exc}"
                 ) from exc
             if decoded.shape[:2] != (height, width):
                 raise ValueError(
