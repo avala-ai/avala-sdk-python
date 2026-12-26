@@ -607,7 +607,7 @@ def test_preflight_only_refuses_what_can_never_fit(tmp_path):
 
 @respx.mock
 def test_checkpoint_survives_an_org_slug_rename(tmp_path):
-    """Since #13946 the server roots org uploads at `__o__=/<org_uid>/`, keyed on
+    """The server roots org uploads at `__o__=/<org_uid>/`, keyed on
     an immutable uid. A slug rename therefore moves nothing, and a resume must
     skip the already-uploaded file rather than re-send it.
 

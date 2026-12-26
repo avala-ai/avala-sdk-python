@@ -589,9 +589,9 @@ class Datasets(BaseSyncResource):
         This used to resolve the org *slug* (``orgs/<slug>/``) or the username,
         because those were what the prefix was built from and both are mutable —
         a rename relocated the destination mid-transfer, and a resume that did
-        not notice finalized a partial dataset. The server retired that scheme
-        (PR #13946), so the hazard is gone at the source: **a rename can no
-        longer move anything.**
+        not notice finalized a partial dataset. The server retired that scheme,
+        so the hazard is gone at the source: **a rename can no longer move
+        anything.**
 
         Keeping the slug lookup after that flip was worse than useless. It made
         the root depend on a mutable value and a network call that the real

@@ -1,4 +1,4 @@
-"""Item response compatibility for the nullable detail field accepted in PR #20318."""
+"""Item response compatibility for the nullable detail field, ``masks_fingerprint``."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ BASE_URL = "https://api.avala.ai/api/v1"
 @pytest.mark.parametrize("fingerprint", ["masks-revision-001", None])
 @respx.mock
 def test_detail_fingerprint_survives_response_parsing(resource_name: str, fingerprint: Optional[str]) -> None:
-    """PR #20318's DatasetItemSerializer exposes a read-only string-or-null fingerprint."""
+    """The API returns a read-only fingerprint that is a string or null."""
     respx.get(f"{BASE_URL}/{resource_name}/test-org/test-data/items/item-001/").mock(
         return_value=httpx.Response(200, json={"uid": "item-001", "masks_fingerprint": fingerprint})
     )

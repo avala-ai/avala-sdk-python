@@ -139,7 +139,7 @@ class TestAsyncSignup:
 
 
 class TestSignupErrorRedaction:
-    """AVALA-SEC-2026-0012 (CWE-200): the signup error path must redact secrets
+    """CWE-200: the signup error path must redact secrets
     echoed in the server ``detail`` and must not crash on a structured detail."""
 
     @respx.mock

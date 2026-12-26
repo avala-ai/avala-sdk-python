@@ -99,12 +99,11 @@ class AsyncHTTPTransport:
         message = f"HTTP {response.status_code}"
         try:
             body = response.json()
-            # Pentest finding sdks/s3-4 (round 3) on PR #11315: only
-            # adopt ``body["detail"]`` as the exception message when
+            # Only adopt ``body["detail"]`` as the exception message when
             # it's actually a string. Structured details like
             # ``{"detail": {"aws_secret_access_key": "..."}}`` would
-            # otherwise become a dict-typed message and bypass redaction
-            # — leaking the raw secret via ``str(exc)``. See
+            # otherwise become a dict-typed message that string redaction
+            # does not cover, and show up in ``str(exc)``. See
             # ``_http.SyncHTTPTransport._raise_for_status`` for the
             # full rationale.
             if isinstance(body, dict):
@@ -114,7 +113,7 @@ class AsyncHTTPTransport:
         except Exception:
             pass
 
-        # Pentest finding sdks/s3-4 (MED, CWE-200/209). See
+        # Redact before raising (CWE-200/209). See
         # ``_http.SyncHTTPTransport._raise_for_status`` for the rationale —
         # both transports share the same redaction policy.
         message = redact(message) if isinstance(message, str) else message

@@ -673,7 +673,7 @@ def upload_dataset(
     # Still no client-side quota precheck here: the server is the source of
     # truth for the cap and returns 413 when a presign would exceed it, which
     # surfaces as QuotaExceededError below. A hard client cap created drift for
-    # users with raised limits. Codex review of PR #11356.
+    # users with raised limits.
     progress = tqdm(total=total_files, unit="file", desc="Uploading", disable=tqdm is None) if tqdm else None
     resumed_files = 0
 

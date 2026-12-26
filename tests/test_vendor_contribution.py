@@ -1,4 +1,4 @@
-"""#24265. Confirmed originals are reused within a named vendor intake."""
+"""Confirmed originals are reused within a named vendor intake."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ VIDEO_BYTES = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"original-v
 
 @respx.mock
 def test_contribution_recovers_receipt_and_closes_original_run(tmp_path: Path) -> None:
-    """#24265: a fresh invocation reuses the original run for the same destination and source."""
+    """A fresh invocation reuses the original run for the same destination and source."""
     import hashlib
     from uuid import uuid4
 
@@ -97,7 +97,7 @@ def test_contribute_cli_requires_dataset_name(tmp_path: Path) -> None:
 def test_contribution_reports_verification_from_completion(
     tmp_path: Path, already_received: bool, verified: bool
 ) -> None:
-    """#24265: POST complete reports digest verification independently of source reuse."""
+    """POST complete reports digest verification independently of source reuse."""
     from uuid import uuid4
 
     destination, upload, run = (str(uuid4()) for _ in range(3))

@@ -1,12 +1,12 @@
-"""Regression tests for pentest 2026-04-18 sdks/s3-4.
+"""Tests for redaction of error details in the HTTP transports.
 
-The HTTP transports re-raise the server's ``detail`` string verbatim
-into the exception message and ``body`` attribute. The server commonly
+The HTTP transports put the server's ``detail`` string into the
+exception message and the ``body`` attribute. The server commonly
 echoes parts of the request payload in 4xx/5xx errors (validation
 errors quote the offending field value). Without redaction, secrets
-in the request flow into caller logs / Sentry / stdout.
+in the request would flow into caller logs / Sentry / stdout.
 
-The fix applies a small set of regex redactions to ``message`` and
+The transports apply a small set of regex redactions to ``message`` and
 ``body`` before raising — best-effort defense-in-depth.
 """
 
@@ -47,9 +47,9 @@ class TestRedactStrings:
         assert "[redacted]" in out
 
     def test_redacts_modern_hyphenated_provider_keys(self):
-        # Bug-bounty: OpenAI ``sk-proj-...`` and Anthropic ``sk-ant-api03-...``
-        # are ``-``-separated, so the underscore-keyed pattern missed them and
-        # an inference ``config.api_key`` echoed in a ``detail`` string leaked.
+        # OpenAI ``sk-proj-...`` and Anthropic ``sk-ant-api03-...`` are
+        # ``-``-separated, so the underscore-keyed pattern does not cover them.
+        # An inference ``config.api_key`` echoed in a ``detail`` string has this shape.
         # Synthetic fake values (not real keys).
         for leaky in (
             "Invalid provider config api_key=sk-proj-NotARealKeyJustATestValue0123456789abcdef",
@@ -91,7 +91,7 @@ class TestRedactStrings:
         assert "[redacted]" in out
 
     def test_redacts_aws_secret_access_key_field_echo(self):
-        """Reviewer P1 follow-up on PR #11315: AWS *secret* access keys
+        """AWS *secret* access keys
         are 40 chars of base64-ish ``[A-Za-z0-9/+=]`` — too generic to
         match standalone. Context-aware redaction kicks in when the
         secret-key value is echoed next to a known field name.
@@ -160,11 +160,11 @@ class TestRedactStructured:
 
 
 class TestStructuredBodyForceRedact:
-    """Reviewer P1 (round 2) on PR #11315: structured bodies like
+    """Structured bodies like
     ``{"aws_secret_access_key": "<40-char value>"}`` lose key context
     during recursive redaction — the standalone 40-char base64-ish
-    value is intentionally too generic for the regex set, so the raw
-    secret stayed in ``exc.body``. Force-redact any scalar whose dict
+    value is intentionally too generic for the regex set, so patterns
+    alone would leave it in ``exc.body``. Force-redact any scalar whose dict
     key matches a known sensitive name.
     """
 
@@ -229,11 +229,10 @@ class TestStructuredBodyForceRedact:
         assert out == {"region": "us-east-1", "bucket": "customer-uploads"}
 
     def test_numeric_secret_under_sensitive_key_force_redacted(self):
-        """Codex P2 follow-up on PR #11315: numeric OTPs
+        """Numeric OTPs
         (``{"token": 123456}``) and short-numeric passwords ARE secrets.
-        The previous "non-string scalars pass through" rationale was
-        wrong — JSON parsers collapse numeric-string secrets to ints,
-        and OTPs are inherently numeric.
+        JSON parsers collapse numeric-string secrets to ints, and OTPs
+        are inherently numeric, so non-string scalars are redacted too.
 
         ``None`` survives so callers can distinguish "field not set"
         from "[redacted]" in their own logs.
@@ -285,17 +284,15 @@ class TestRaiseForStatusRedacts:
             raise AssertionError("expected ValidationError to be raised")
 
     def test_structured_detail_does_not_leak_via_str(self):
-        """Reviewer P1 (round 3) on PR #11315: when the server returns a
-        structured ``detail`` (some DRF serializers do, e.g.
-        ``{"detail": {"aws_secret_access_key": "<value>"}}``), the
-        previous code assigned the dict to ``message`` and skipped
-        redaction (because ``isinstance(message, str)`` was False). The
-        dict was then passed into ``ValidationError(message, ...)``,
-        and ``str(exc)`` formatted ``self.args`` — leaking the raw
-        secret via the exception's string representation.
+        """The server may return a structured ``detail`` (some DRF
+        serializers do, e.g.
+        ``{"detail": {"aws_secret_access_key": "<value>"}}``). A dict used
+        as ``message`` would skip string redaction, and ``str(exc)``
+        formats ``self.args``, so its values would show up in the
+        exception's string representation.
 
-        Fix: only adopt ``body["detail"]`` as ``message`` when it's a
-        string. Otherwise keep the default ``HTTP <status>`` message.
+        So the transport must only adopt ``body["detail"]`` as ``message`` when it's a
+        string, and otherwise keep the default ``HTTP <status>`` message.
         The body itself is still surfaced (already key-aware redacted)
         so callers can introspect.
         """
@@ -355,21 +352,19 @@ class TestRaiseForStatusRedacts:
             raise AssertionError("expected ValidationError to be raised")
 
 
-class TestCodexFollowUpsPR11449:
-    """Regression tests for the gaps Codex devil's-advocate review surfaced
-    on PR #11449. Each test names the exact gap it closes.
-    """
+class TestCredentialShapes:
+    """Each test covers one credential field name or value shape."""
 
     def test_aws_session_token_snake_case_force_redacted(self):
-        """Codex P1: ``aws_session_token`` normalises to ``awssessiontoken``,
-        not ``sessiontoken``. The pre-fix sensitive-key set missed it."""
+        """``aws_session_token`` normalises to ``awssessiontoken``,
+        not ``sessiontoken``, so the key set lists it by its full name."""
         body = {"detail": {"aws_session_token": "FwoGZXIvYXdzECoaDExlYWtTZWNyZXRWYWx1ZQ=="}}
         out = redact(body)
         assert isinstance(out, dict)
         assert out["detail"]["aws_session_token"] == "[redacted]"
 
     def test_aws_session_token_value_pattern_redacted_standalone(self):
-        """Codex P1: even when not under the sensitive key (e.g. the value
+        """Even when not under the sensitive key (e.g. the value
         is echoed inside a string), the FwoG/IQoJ value-shape regex catches it.
         """
         leaky = "Invalid session token: FwoGZXIvYXdzECoaDExlYWtTZWNyZXRWYWx1ZQ=="
@@ -378,15 +373,14 @@ class TestCodexFollowUpsPR11449:
         assert "[redacted]" in out
 
     def test_google_oauth_refresh_token_redacted(self):
-        """Codex P1: Google OAuth refresh tokens (``1//`` prefix) were not
-        in the pre-fix regex set."""
+        """Google OAuth refresh tokens start with ``1//``."""
         leaky = "Refresh failed: 1//04hPzLOLXIQEOCgYIARAAGAQSNwF-L9Irbadtoken_x9ZmVx"
         out = redact(leaky)
         assert "1//04hPzLOLXIQEOCgYIARAAGAQSNwF" not in out
         assert "[redacted]" in out
 
     def test_pem_private_key_block_redacted(self):
-        """Codex P1: PEM-encoded private keys in error bodies."""
+        """PEM-encoded private keys in error bodies."""
         leaky = (
             "Invalid private_key:\n"
             "-----BEGIN RSA PRIVATE KEY-----\n"
@@ -400,7 +394,7 @@ class TestCodexFollowUpsPR11449:
         assert "[redacted]" in out
 
     def test_private_key_id_field_value_redacted(self):
-        """Codex P1: GCP service-account ``private_key_id`` in JSON shape."""
+        """GCP service-account ``private_key_id`` in JSON shape."""
         leaky = '{"type":"service_account","private_key_id":"abc123def456abc123def456abc123def456abc1"}'
         out = redact(leaky)
         assert "abc123def456abc123def456abc123def456abc1" not in out

@@ -1,4 +1,4 @@
-"""Error-detail redaction for HTTP transports (pentest finding ``s3-4``).
+"""Error-detail redaction for HTTP transports.
 
 The server commonly echoes parts of the request payload in 4xx/5xx
 ``detail`` strings (validation errors are the canonical case:
@@ -25,10 +25,10 @@ _REDACTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     # AWS access key IDs.
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"ASIA[0-9A-Z]{16}"),
-    # Codex devil's-advocate finding (PR #11449): AWS STS session tokens
+    # AWS STS session tokens
     # have a fixed magic prefix (``FwoG`` for AWS, ``IQoJ`` for some
     # GovCloud regions) followed by a long base64 blob. Redact the prefix
-    # plus a generous tail. This catches structured-body leaks like
+    # plus a generous tail. This catches values echoed in text, like
     # ``{"detail": "Invalid session token: FwoGZXIvYXdz..."}`` that the
     # generic 40-char-hex / sk_ patterns miss.
     re.compile(r"\b(?:FwoG|IQoJ)[A-Za-z0-9+/=]{16,}"),
@@ -53,7 +53,7 @@ _REDACTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     # context-aware rule for ``private_key_id`` so non-hex shapes still get
     # caught when echoed alongside the field name.
     re.compile(r'(?i)"private_key_id"\s*:\s*"[^"]+"'),
-    # Reviewer P1 follow-up on PR #11315: AWS *secret* access keys are
+    # AWS *secret* access keys are
     # 40 chars of base64-ish ``[A-Za-z0-9/+=]`` — too generic to match
     # standalone without false-firing on every base64 blob in an error
     # body. Redact context-aware: when the secret-key value is echoed
@@ -70,8 +70,8 @@ _REDACTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     # Modern hyphenated provider keys: OpenAI ``sk-proj-...`` / legacy
     # ``sk-...`` and Anthropic ``sk-ant-api03-...``. The underscore-keyed
     # pattern above misses these because the segments are ``-``-separated.
-    # Reported via the bug-bounty program: inference-provider ``config.api_key``
-    # secrets echoed in a ``detail`` string leaked through unredacted.
+    # An inference provider's ``config.api_key`` echoed in a ``detail`` string
+    # has this shape.
     re.compile(r"\bsk-[A-Za-z0-9][A-Za-z0-9_\-]{20,}"),
     # Avala API key shape: 40 hex chars (per ``apikey._generate_api_key``).
     re.compile(r"\b[a-f0-9]{40}\b"),
@@ -85,11 +85,11 @@ _REDACTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 _REDACTED_TOKEN = "[redacted]"
 
 
-# Reviewer P1 (round 2) follow-up on PR #11315: structured bodies like
+# Structured bodies like
 # ``{"aws_secret_access_key": "<40-char value>"}`` lose key context during
 # recursive redaction — the standalone 40-char base64-ish value is
-# intentionally too generic for the regex set, so the raw secret stays
-# in ``exc.body``. Force-redact any scalar whose dict key matches a known
+# intentionally too generic for the regex set, so patterns alone would
+# leave it in ``exc.body``. Force-redact any scalar whose dict key matches a known
 # sensitive name. Keys are normalised to lowercase + non-alphanumerics
 # stripped so ``aws_secret_access_key``, ``AWS-Secret-Access-Key``,
 # ``awsSecretAccessKey``, and ``aws.secret.access.key`` all match the
@@ -100,10 +100,10 @@ _SENSITIVE_KEY_NAMES: frozenset[str] = frozenset(
         "secretaccesskey",
         "awsaccesskeyid",
         "accesskeyid",
-        # Codex finding (PR #11449): ``aws_session_token`` normalises to
+        # ``aws_session_token`` normalises to
         # ``awssessiontoken``, NOT ``sessiontoken``. The exact-match key
-        # set must include the AWS-prefixed variant or
-        # ``{"detail": {"aws_session_token": "FwoG..."}}`` slips through.
+        # set must include the AWS-prefixed variant to cover
+        # ``{"detail": {"aws_session_token": "FwoG..."}}``.
         "awssessiontoken",
         "apikey",
         "xavalaapikey",
@@ -225,11 +225,10 @@ def _force_redact(value: Any) -> Any:
     so nested structure (an unusual but legal shape) doesn't slip a
     secret string through.
 
-    Codex P2 follow-up on PR #11315: previously this passed numeric and
-    boolean scalars through on the rationale that they "couldn't encode
-    a secret." That misses numeric OTPs (``{"token": 123456}``),
-    short-numeric passwords, and any string-typed secret that the JSON
-    parser collapsed to ``int``. Treat any non-``None`` scalar reached
+    Numeric and boolean scalars are replaced too: a numeric OTP
+    (``{"token": 123456}``), a short numeric password, or a string secret
+    that a JSON parser collapsed to ``int`` is still a secret.
+    Treat any non-``None`` scalar reached
     via a sensitive key as the secret. ``None`` survives so callers can
     distinguish "not set" from "[redacted]" in their own logs.
     """

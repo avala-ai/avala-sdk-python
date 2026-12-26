@@ -130,14 +130,13 @@ class SyncHTTPTransport:
         message = f"HTTP {response.status_code}"
         try:
             body = response.json()
-            # Pentest finding sdks/s3-4 (round 3) on PR #11315: only
-            # adopt ``body["detail"]`` as the exception message when
+            # Only adopt ``body["detail"]`` as the exception message when
             # it's actually a string. Some DRF serializers emit
             # structured details like ``{"detail": {"aws_secret_access_key":
-            # "..."}}`` — assigning that dict to ``message`` and then
-            # bypassing redaction (because ``isinstance(..., str)``
-            # was False) used to leak the raw secret via ``str(exc)``,
-            # since ``Exception.__str__`` formats ``self.args``. Keep
+            # "..."}}``. A dict assigned to ``message`` would skip the
+            # string redaction below, and its values would show up in
+            # ``str(exc)``, since ``Exception.__str__`` formats
+            # ``self.args``. Keep
             # the default ``HTTP <status>`` message in non-string cases
             # and let callers inspect the (already-redacted) ``body``.
             if isinstance(body, dict):
@@ -147,7 +146,7 @@ class SyncHTTPTransport:
         except Exception:
             pass
 
-        # Pentest finding sdks/s3-4 (MED, CWE-200/209): the server
+        # Redact before raising (CWE-200/209): the server
         # commonly echoes parts of the request payload in 4xx/5xx
         # ``detail`` strings (validation errors quote the offending
         # field value). Without redaction, secrets in the request body

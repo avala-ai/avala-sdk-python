@@ -23,7 +23,7 @@ def _raise_for_status(response: httpx.Response) -> None:
     message = f"HTTP {response.status_code}"
     try:
         body = response.json()
-        # AVALA-SEC-2026-0012 (CWE-200), mirroring avala/_http.py: only adopt
+        # CWE-200, mirroring avala/_http.py: only adopt
         # ``body["detail"]`` as the message when it's actually a string. A
         # structured detail (e.g. ``{"detail": {"aws_secret_access_key": ...}}``)
         # assigned to ``message`` would leak the raw secret via ``str(exc)``.
@@ -34,7 +34,7 @@ def _raise_for_status(response: httpx.Response) -> None:
     except Exception:
         pass
 
-    # AVALA-SEC-2026-0012 (CWE-200): the server can echo request-payload values
+    # CWE-200: the server can echo request-payload values
     # in its error ``detail``; without redaction a secret in the signup request
     # flows straight into the raised exception's message and ``body`` (and into
     # caller logs / Sentry / stdout). Redact both before raising, matching the

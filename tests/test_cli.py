@@ -979,7 +979,7 @@ def test_datasets_upload_is_unaffected_by_a_rename():
     `create_from_local`, so it carries its own copy of the destination guard —
     and therefore its own copy of that guard's behaviour.
 
-    Since #13946 the destination is `__o__=/<org_uid>/`, so a rename cannot move
+    The destination is `__o__=/<org_uid>/`, so a rename cannot move
     it and the upload must complete. This asserted a refusal while the prefix was
     slug-derived; keeping that would have failed a correct upload at the last
     step, after every byte had already landed in the right place."""
